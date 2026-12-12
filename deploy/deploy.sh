@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build KakiMizu on this Mac and upload it to KakiHub-Server, ready to install.
+# Build KakiHome on this Mac and upload it to KakiHub-Server, ready to install.
 #   ./deploy/deploy.sh "what changed"        stage it: the KakiHub panel shows Update, Install makes it live
 #   ./deploy/deploy.sh --now "what changed"  stage it and install it right away
 # The box never compiles anything (it runs hot); it only builds a FROM-scratch image of copied files.
@@ -48,5 +48,5 @@ if [ $NOW = 1 ]; then
   echo "==> installing"
   ssh "$BOX" 'systemctl start mizu-update.service; journalctl -u mizu-update.service -n 15 -o cat --no-pager | grep -E "^(published|failed)" | tail -n 1 | grep . || echo "already live"'
 else
-  echo "Staged $SHORT. Press Install under KakiMizu in the KakiHub Server panel to make it live."
+  echo "Staged $SHORT. Press Install under KakiHome in the KakiHub Server panel to make it live."
 fi

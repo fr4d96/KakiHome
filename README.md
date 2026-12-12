@@ -30,11 +30,11 @@ Water history stays on the phone (localStorage). The server only knows today's t
 
 ## Deploy on kakihub
 
-**Live since 2026-12-10 at https://mizu.kakihub.my**, on KakiHub-Server (arm64 TV box), the same box as notes and budget:
+**Live since 2026-12-10 at https://mizu.kakihub.my**, on KakiHub-Server (arm64 TV box), the same box as KakiNotes (the old KakiBudget site at budget.kakihub.my was removed on 2026-12-12; it lives inside KakiHome now):
 
-- `/opt/mizu`: `compose.yaml`, `.env` (`MIZU_TAG`, the running build) and `data/` (VAPID keys + subscriptions; never delete them, or every phone's reminders stop). Container `mizu` on `127.0.0.1:3300`, 64 MB limit. Listed in the KakiHub panel through `/etc/kakihub/apps/mizu.json`.
+- `/opt/mizu`: `compose.yaml`, `.env` (`MIZU_TAG`, the running build) and `data/` (VAPID keys + subscriptions; never delete them, or every phone's reminders stop). Container `mizu` on `127.0.0.1:3300`, 64 MB limit. Listed in the KakiHub panel as **KakiHome** through `/etc/kakihub/apps/mizu.json` (the app id, folder, container and domain stay `mizu`).
 - Reached only through Cloudflare Tunnel `tx6`: an ingress rule in `/etc/cloudflared/config.yml` (backup `config.yml.bak-20261210-mizu`) plus a CNAME `mizu.kakihub.my` to the tunnel.
-- **To ship an update:** on the Mac (Tailscale on), run `./deploy/deploy.sh "what changed"`, then press **Install** under KakiMizu in the KakiHub Server panel. Add `--now` to install it straight away instead.
+- **To ship an update:** on the Mac (Tailscale on), run `./deploy/deploy.sh "what changed"`, then press **Install** under KakiHome in the KakiHub Server panel. Add `--now` to install it straight away instead.
   - The script cross-compiles a static arm64 server (`cargo zigbuild`, needs `brew install zig`, `cargo install cargo-zigbuild`, `rustup target add aarch64-unknown-linux-musl`), builds the web app and uploads both. On the box it builds a `FROM scratch` image (it only copies files) and writes `/opt/mizu/staged`. The box never compiles anything, because it runs hot.
   - Install runs `mizu-update.service` → `/usr/local/sbin/mizu-update.sh` (copies in `deploy/box/`). It switches `MIZU_TAG`, waits for `/api/health`, and if the new version doesn't answer it switches back to the previous one. It keeps the 3 newest images.
   - In `kakihub-ctl`, `mizu` is in `UPD_APPS`: the staged build plays the part that a new GitHub commit plays for the other apps. `/opt/mizu/builds.tsv` holds every build's short name and message. Backups from 2026-12-10: `kakihub-ctl.bak-20261210-mizu` and `kakihub-install-cap.bak-20261210-mizu`. A hold file at `/etc/kakihub/hold/mizu` blocks installs, as it does for the other apps.
