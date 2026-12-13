@@ -22,6 +22,7 @@ self.addEventListener('fetch', (e) => {
   // never exist in a build. Leave them to the network, or a worker left over from a build on the same localhost port
   // serves stale modules and the app can't even start to unregister it (reminders.ts does that in dev).
   if (/^\/(src|@vite|@id|@fs|@react-refresh|node_modules|dev)\//.test(url.pathname) || url.pathname === '/@react-refresh') return;
+  if (url.pathname === '/version.json') return; // the update check must always see the live server's build
   if (url.searchParams.has('import') || url.searchParams.has('t')) return; // Vite-rewritten files, e.g. /package.json?import
 
   // Pages: network first so updates show up, cache as fallback when offline.

@@ -472,6 +472,7 @@ h1 span { color: var(--sun); }
 
 /* add-to-home-screen prompt */
 .sheet-wrap.install { z-index: 80; }
+.sheet-wrap.update { z-index: 90; } /* above every other sheet, the install prompt included */
 .install-head { display: flex; gap: 14px; align-items: center; margin-bottom: 6px; }
 .install-head img { border-radius: 16px; flex: none; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); }
 .install-head h2 { margin: 0 0 4px; font-size: 1.2rem; }

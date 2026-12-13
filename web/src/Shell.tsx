@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import App from './App';
 import HomeChooser from './components/HomeChooser';
+import { UpdatePrompt } from './components/UpdatePrompt';
 import { activeHome, isFirstRun, setLast, useHome, type HomeName } from './lib/home';
 import { dayKey, inUnit, parseState, readSaved, totalFor, unitLabel } from './lib/store';
 
@@ -28,6 +29,15 @@ function waterSummary(): string {
  * had at mount, so coming back replays nothing.
  */
 export default function Shell() {
+  return (
+    <>
+      <Homes />
+      <UpdatePrompt />
+    </>
+  );
+}
+
+function Homes() {
   const home = useHome();
   const view: HomeName = activeHome(home);
   const [swapped, setSwapped] = useState(false);

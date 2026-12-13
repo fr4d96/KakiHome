@@ -577,7 +577,7 @@ async fn cache_headers(req: axum::extract::Request, next: axum::middleware::Next
     let h = res.headers_mut();
     if path.starts_with("/assets/") {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=31536000, immutable"));
-    } else if path.starts_with("/api/") || path == "/sw.js" || path.ends_with(".webmanifest") || !path.contains('.') || path.ends_with(".html") {
+    } else if path.starts_with("/api/") || path == "/sw.js" || path == "/version.json" || path.ends_with(".webmanifest") || !path.contains('.') || path.ends_with(".html") {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     }
     if path.ends_with(".webmanifest") {
