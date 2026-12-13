@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { actions, budgetReducer, initialState } from './store';
-import { QR_SHEET_MAX, QR_SYNC_KEY, QUEUE_KEY, SYNC_KEY, SheetSync, callSheet, configProblem, moreLabel, opFromAction, readConfig, readQueue, statusLabel, validSyncUrl, type FetchFn, type KV, type SheetOp } from './sheet';
-import { STORAGE_KEY, type BudgetRecords, type Entry, type Fund, type QrCode } from './types';
+import { QR_SHEET_MAX, QR_SYNC_KEY, QUEUE_KEY, SYNC_KEY, SheetSync, callSheet, configProblem, moreLabel, opFromAction, readConfig, readQueue, statusLabel, validSyncUrl, type FetchFn, type KV, type SheetOp, FIXED_SYNC_KEY } from './sheet';
+import { STORAGE_KEY, type BudgetRecords, type Entry, type FixedCost, type Fund, type QrCode } from './types';
 
 // Everything here uses a fake Sheet behind an injected fetch. Nothing reaches the network.
 
@@ -23,10 +23,11 @@ function memStorage(initial: Record<string, string> = {}, opts: { failWrites?: b
 }
 
 /** A tiny Code.gs: same actions, same answers. `qr: true` is the updated script (QR codes tab, stamps). */
-function fakeSheet(start: { entries?: unknown[]; funds?: unknown[]; qr?: boolean; qrCodes?: unknown[] } = {}, key = KEY) {
+function fakeSheet(start: { entries?: unknown[]; funds?: unknown[]; qr?: boolean; qrCodes?: unknown[]; fixed?: boolean; fixedCosts?: unknown[] } = {}, key = KEY) {
   let entries: any[] = [...(start.entries ?? [])];
   let funds: any[] = [...(start.funds ?? [])];
   let qrCodes: any[] = [...(start.qrCodes ?? [])];
+  let fixedCosts: any[] = [...(start.fixedCosts ?? [])];
   let version = 0;
   const calls: any[] = [];
   const inits: RequestInit[] = [];
@@ -37,9 +38,16 @@ function fakeSheet(start: { entries?: unknown[]; funds?: unknown[]; qr?: boolean
     calls.push({ url, ...req });
     if (state.down) throw new TypeError('Failed to fetch');
     if (state.failNext > 0) { state.failNext--; throw new TypeError('Failed to fetch'); }
-    const reply = (body: unknown) => ({ ok: state.httpStatus === 200, status: state.httpStatus, json: async () => { if (state.html) throw new SyntaxError('<html>'); return body; } });
+    const reply = (body: any) => ({ ok: state.httpStatus === 200, status: state.httpStatus, json: async () => { if (state.html) throw new SyntaxError('<html>'); return start.fixed && body.ok ? { ...body, fixedCosts } : body; } });
     if (req.key !== key) return reply({ ok: false, error: 'Wrong secret key' });
     const upsert = (list: any[], row: any) => { const i = list.findIndex((r) => r.id === row.id); if (i >= 0) list[i] = row; else list.push(row); };
+    if (start.fixed && (req.action === 'putFixed' || req.action === 'delFixed')) {
+      if (req.action === 'putFixed') {
+        if (req.fixed?.name === 'REFUSE') return reply({ ok: false, error: 'Bad fixed cost: give it a name.' });
+        upsert(fixedCosts, req.fixed);
+      } else fixedCosts = fixedCosts.filter((r) => r.id !== req.id);
+      return reply({ ok: true, entries, funds, ...(start.qr ? { qr: { stamp: 'v' + version } } : {}) });
+    }
     if (start.qr) {
       const prev = 'v' + version;
       switch (req.action) {
@@ -63,13 +71,15 @@ function fakeSheet(start: { entries?: unknown[]; funds?: unknown[]; qr?: boolean
   });
   /** Someone else changed the QR tab (another phone, or by hand). */
   const editQr = (list: any[]) => { qrCodes = list; version++; };
-  return { fetchFn, calls, inits, state, editQr, get entries() { return entries; }, get funds() { return funds; }, get qrCodes() { return qrCodes; } };
+  /** Someone else changed the Fixed costs tab. */
+  const editFixed = (list: any[]) => { fixedCosts = list; };
+  return { fetchFn, calls, inits, state, editQr, editFixed, get fixedCosts() { return fixedCosts; }, get entries() { return entries; }, get funds() { return funds; }, get qrCodes() { return qrCodes; } };
 }
 
-function make(opts: { storage?: ReturnType<typeof memStorage>; sheet?: ReturnType<typeof fakeSheet>; local?: BudgetRecords; online?: boolean; sample?: boolean; qr?: QrCode[] } = {}) {
+function make(opts: { storage?: ReturnType<typeof memStorage>; sheet?: ReturnType<typeof fakeSheet>; local?: BudgetRecords; online?: boolean; sample?: boolean; qr?: QrCode[]; fixed?: FixedCost[] } = {}) {
   const storage = opts.storage ?? memStorage();
   const sheet = opts.sheet ?? fakeSheet();
-  const env = { online: opts.online ?? true, sample: opts.sample ?? false, local: opts.local ?? { entries: [], funds: [] } as BudgetRecords, qr: opts.qr ?? [] as QrCode[] };
+  const env = { online: opts.online ?? true, sample: opts.sample ?? false, local: opts.local ?? { entries: [], funds: [] } as BudgetRecords, qr: opts.qr ?? [] as QrCode[], fixed: opts.fixed ?? [] as FixedCost[] };
   const applied: BudgetRecords[] = [];
   const appliedQr: QrCode[][] = [];
   const sync = new SheetSync({
@@ -81,6 +91,8 @@ function make(opts: { storage?: ReturnType<typeof memStorage>; sheet?: ReturnTyp
     applyRecords: (r) => { env.local = r; applied.push(r); },
     getQr: () => env.qr,
     applyQr: (q) => { env.qr = q; appliedQr.push(q); },
+    getFixed: () => env.fixed,
+    applyFixed: (l) => { env.fixed = l; },
   });
   return { sync, storage, sheet, env, applied, appliedQr };
 }
@@ -719,5 +731,111 @@ describe('QR codes in the Sheet', () => {
     m.sync.disconnect();
     expect(m.storage.getItem(QR_SYNC_KEY)).toBeNull();
     expect(m.sync.getSnapshot().qr).toBe('unknown');
+  });
+});
+
+describe('fixed costs in the Sheet', () => {
+  const fc = (id: string, over: Partial<FixedCost> = {}): FixedCost => ({ id, name: 'Bill ' + id, amount: 50, category: 'Bills', dueDay: 5, ...over });
+  const sent = (sheet: ReturnType<typeof fakeSheet>) => sheet.calls.map((c) => c.action);
+
+  it('an old script: fixed costs stay on the device, nothing fixed is sent or queued', async () => {
+    const sheet = fakeSheet({ entries: [e('a')] });
+    const m = await connected({ sheet, fixed: [fc('r')] });
+    m.sync.putFixed(fc('r')); // queued before the first answer: the Sheet says "Unknown action", it is dropped
+    await vi.waitFor(() => expect(m.sync.getSnapshot().syncing).toBe(false));
+    await vi.waitFor(() => expect(m.sync.waiting).toBe(0));
+    expect(m.sync.getSnapshot().fixed).toBe('old');
+    expect(m.env.fixed.map((x) => x.id)).toEqual(['r']);
+    sheet.calls.length = 0;
+    m.sync.putFixed(fc('s'));
+    m.sync.delFixed('r');
+    expect(m.sync.waiting).toBe(0);
+    await m.sync.flush();
+    expect(sent(sheet)).toEqual(['list']);
+    expect(JSON.parse(m.storage.getItem(FIXED_SYNC_KEY)!)).toEqual({ support: 'old', merged: false });
+  });
+
+  it('first sync with an updated script joins both lists (device wins) and uploads device-only items', async () => {
+    const sheet = fakeSheet({ fixed: true, fixedCosts: [fc('s1'), fc('both', { name: 'Sheet copy' })] });
+    const m = await connected({ sheet, fixed: [fc('both', { name: 'Phone copy' }), fc('p1')] });
+    await m.sync.flush();
+    expect(sent(sheet)).toEqual(['list', 'putFixed', 'putFixed']);
+    expect(sheet.fixedCosts.map((x) => x.id).sort()).toEqual(['both', 'p1', 's1']);
+    expect(sheet.fixedCosts.find((x) => x.id === 'both').name).toBe('Phone copy');
+    expect(m.env.fixed.map((x) => x.id).sort()).toEqual(['both', 'p1', 's1']);
+    expect(m.sync.getSnapshot()).toMatchObject({ fixed: 'on', waiting: 0, status: { kind: 'ok' } });
+    expect(JSON.parse(m.storage.getItem(FIXED_SYNC_KEY)!)).toEqual({ support: 'on', merged: true });
+  });
+
+  it('later pulls replace the device list with the Sheet\'s, and queue nothing', async () => {
+    const sheet = fakeSheet({ fixed: true, fixedCosts: [fc('a')] });
+    const m = await connected({ sheet, fixed: [fc('a')] });
+    await m.sync.flush();
+    sheet.editFixed([fc('a', { amount: 75 }), fc('b')]);
+    sheet.calls.length = 0;
+    await m.sync.flush();
+    expect(sent(sheet)).toEqual(['list']);
+    expect(m.env.fixed.map((x) => [x.id, x.amount])).toEqual([['a', 75], ['b', 50]]);
+    sheet.editFixed([]);
+    await m.sync.flush();
+    expect(m.env.fixed).toEqual([]);
+    expect(m.sync.waiting).toBe(0);
+  });
+
+  it('save, delete and undo go through the queue, in order, and wait offline', async () => {
+    const sheet = fakeSheet({ fixed: true });
+    const m = await connected({ sheet });
+    await m.sync.flush();
+    m.env.online = false;
+    m.sync.putFixed(fc('x'));
+    m.sync.queueAction(actions.delEntry('nothing'));
+    m.sync.delFixed('x');
+    m.sync.putFixed(fc('x', { name: 'Back' }));
+    expect(m.sync.waiting).toBe(4);
+    m.env.online = true;
+    sheet.calls.length = 0;
+    await m.sync.flush();
+    expect(sent(sheet)).toEqual(['putFixed', 'del', 'delFixed', 'putFixed', ]);
+    expect(sheet.fixedCosts.map((x) => x.name)).toEqual(['Back']);
+  });
+
+  it('a refused fixed cost is dropped and does not block the queue; sample mode queues nothing', async () => {
+    const sheet = fakeSheet({ fixed: true });
+    const m = await connected({ sheet, online: false });
+    m.sync.putFixed(fc('bad', { name: 'REFUSE' }));
+    m.sync.putFixed(fc('ok'));
+    m.env.online = true;
+    await m.sync.flush();
+    expect(m.sync.waiting).toBe(0);
+    expect(sheet.fixedCosts.map((x) => x.id)).toEqual(['ok']);
+    expect(m.sync.getSnapshot().fixed).toBe('on');
+    m.env.sample = true;
+    m.sync.putFixed(fc('s'));
+    expect(m.sync.waiting).toBe(0);
+  });
+
+  it('a network failure keeps the fixed cost queued to retry', async () => {
+    const sheet = fakeSheet({ fixed: true });
+    const m = await connected({ sheet });
+    await m.sync.flush();
+    sheet.state.down = true;
+    m.sync.putFixed(fc('x'));
+    await vi.waitFor(() => expect(m.sync.getSnapshot().syncing).toBe(false));
+    expect(m.sync.waiting).toBe(1);
+    sheet.state.down = false;
+    await m.sync.flush();
+    expect(sheet.fixedCosts.map((x) => x.id)).toEqual(['x']);
+  });
+
+  it('after the script is updated, the next sync merges; disconnect forgets the state', async () => {
+    const storage = memStorage({ [FIXED_SYNC_KEY]: JSON.stringify({ support: 'old', merged: false }) });
+    const sheet = fakeSheet({ fixed: true });
+    const m = await connected({ sheet, storage, fixed: [fc('p1')] });
+    await m.sync.flush();
+    expect(m.sync.getSnapshot().fixed).toBe('on');
+    expect(sheet.fixedCosts.map((x) => x.id)).toEqual(['p1']);
+    m.sync.disconnect();
+    expect(m.storage.getItem(FIXED_SYNC_KEY)).toBeNull();
+    expect(m.sync.getSnapshot().fixed).toBe('unknown');
   });
 });

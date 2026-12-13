@@ -13,6 +13,11 @@
  * so it is split over the columns image, image2, image3... Leave those cells as they are.
  * Every older action answers exactly as before, plus one extra field, qr.stamp, that changes
  * whenever the QR codes do (the older KakiBudget site ignores it).
+ *
+ * Since the fixed-costs sync update there is a fourth tab, "Fixed costs" (made when the first one is saved):
+ * id, name, amount, category, dueDay, varies, updated. One row per monthly bill; you can edit it by hand.
+ * Every answer of an updated script also carries fixedCosts: [...], which is how the app tells an
+ * updated script from an old one (the older KakiBudget site ignores it).
  */
 
 var ENTRY_TAB = 'Expenses';
@@ -24,6 +29,8 @@ var QR_TAB = 'QR codes';
 var QR_HEADERS = ['id', 'label', 'note', 'updated'];
 var QR_CHUNK = 45000;     // characters of picture per cell (a cell holds at most 50,000)
 var QR_MAX = 1000000;     // largest picture kept, in characters
+var FIXED_TAB = 'Fixed costs';
+var FIXED_HEADERS = ['id', 'name', 'amount', 'category', 'dueDay', 'varies', 'updated'];
 
 // ---------- menu in the sheet ----------
 function onOpen() {
@@ -98,13 +105,20 @@ function doPost(e) {
         writeQr_(list); qrChanged = true; break;
       case 'delQr':
         writeQr_(readQr_().filter(function (q) { return q.id !== String(req.id); })); qrChanged = true; break;
+      case 'putFixed':
+        var fixed = cleanFixed_(req.fixed);
+        var fixedList = readFixed_();
+        upsert_(fixedList, fixed);
+        writeFixed_(fixedList); break;
+      case 'delFixed':
+        writeFixed_(readFixed_().filter(function (f) { return f.id !== String(req.id); })); break;
       default:
         return json_({ ok: false, error: 'Unknown action: ' + req.action });
     }
     if (changedEntries) writeTable_(ENTRY_TAB, ENTRY_HEADERS, entries);
     if (changedFunds) writeTable_(FUND_TAB, FUND_HEADERS, funds);
     if (qrChanged) { SpreadsheetApp.flush(); qrAfter = qrStamp_(); }
-    var out = { ok: true, entries: entries, funds: funds, qr: { stamp: qrAfter } };
+    var out = { ok: true, entries: entries, funds: funds, qr: { stamp: qrAfter }, fixedCosts: readFixed_() };
     if (qrChanged) out.qr.prev = qrBefore; // lets the app tell its own change from someone else's
     if (qrCodes) out.qrCodes = qrCodes;
     return json_(out);
@@ -292,4 +306,71 @@ function writeQr_(list) {
   sheet.getRange(1, 1, out.length, headers.length).setValues(out);
   sheet.setFrozenRows(1);
   sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
+}
+
+// ---------- fixed costs ----------
+/** A fixed cost from the app, checked. Errors start with "Bad fixed cost" so the app knows not to retry. */
+function cleanFixed_(f) {
+  f = f || {};
+  var name = String(f.name || '').trim().slice(0, 100);
+  var varies = f.varies === true || String(f.varies).toLowerCase() === 'yes';
+  var amount = cleanAmount_(f.amount);
+  if (!name) throw new Error('Bad fixed cost: give it a name.');
+  if (amount < 0 || amount > 999999999.99 || (amount === 0 && !varies)) throw new Error('Bad fixed cost: the amount must be more than 0.');
+  var day = f.dueDay === '' || f.dueDay == null ? null : Number(f.dueDay);
+  if (day !== null && (!isFinite(day) || Math.floor(day) !== day || day < 1 || day > 31)) throw new Error('Bad fixed cost: the due day must be 1 to 31.');
+  return {
+    id: String(f.id || Utilities.getUuid()).slice(0, 100),
+    name: name,
+    amount: amount,
+    category: String(f.category || 'Other').trim().slice(0, 100) || 'Other',
+    dueDay: day,
+    varies: varies,
+    updated: new Date().toISOString()
+  };
+}
+
+/** Every fixed cost in the tab (none when there is no tab yet). Bad rows typed by hand are skipped; rows without an id get one. */
+function readFixed_() {
+  var sheet = SpreadsheetApp.getActive().getSheetByName(FIXED_TAB);
+  if (!sheet) return [];
+  var values = sheet.getDataRange().getValues();
+  if (values.length < 2) return [];
+  var head = values[0].map(function (h) { return String(h).trim().toLowerCase(); });
+  var out = [], fixedUp = false;
+  for (var r = 1; r < values.length; r++) {
+    var obj = {};
+    FIXED_HEADERS.forEach(function (h) {
+      var c = head.indexOf(h.toLowerCase());
+      obj[h] = c >= 0 ? qrUncell_(values[r][c]).trim() : '';
+    });
+    if (!obj.name && !obj.amount) continue;
+    if (!obj.id) { obj.id = Utilities.getUuid(); fixedUp = true; }
+    try {
+      var row = cleanFixed_(obj);
+      row.updated = obj.updated;
+      out.push(row);
+    } catch (err) { /* a hand-typed row that makes no sense: leave it out, leave it in the tab */ }
+  }
+  if (fixedUp) writeFixed_(out);
+  return out;
+}
+
+/** Rewrite the tab: one row per fixed cost. Creates it when missing. */
+function writeFixed_(list) {
+  var ss = SpreadsheetApp.getActive();
+  var sheet = ss.getSheetByName(FIXED_TAB) || ss.insertSheet(FIXED_TAB);
+  var rows = list.map(function (f) {
+    return FIXED_HEADERS.map(function (h) {
+      if (h === 'varies') return f.varies ? 'yes' : '';
+      if (h === 'dueDay') return f.dueDay == null ? '' : String(f.dueDay);
+      return qrCell_(f[h]);
+    });
+  });
+  sheet.clearContents();
+  var out = [FIXED_HEADERS].concat(rows);
+  sheet.getRange(1, 1, Math.max(sheet.getMaxRows(), out.length), Math.max(sheet.getMaxColumns(), FIXED_HEADERS.length)).setNumberFormat('@');
+  sheet.getRange(1, 1, out.length, FIXED_HEADERS.length).setValues(out);
+  sheet.setFrozenRows(1);
+  sheet.getRange(1, 1, 1, FIXED_HEADERS.length).setFontWeight('bold');
 }

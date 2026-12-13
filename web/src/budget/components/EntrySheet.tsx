@@ -29,7 +29,7 @@ type Props = {
   onDelete: (entry: Entry) => void;
 };
 
-/** Chips shown before "More...". */
+/** Tiles shown before "All categories": two rows of four, so the usual picks fit one glance with no scrolling. */
 const TOP_CATEGORIES = 8;
 
 /** Move a date between "exact day", "month only" and "year only" (app.js `setDatePrecision`). */
@@ -42,7 +42,6 @@ function convertDate(old: string, to: Precision): string {
 
 /** Add or edit one expense or refund, as a bottom sheet (KakiBudget's `entryDialog`). */
 export function EntrySheet({ open, onClose, entry, defaultDate, categories, onSaveCategory, prefill, sample, connected = false, onSave, onDelete }: Props) {
-  const catRow = useRef<HTMLDivElement>(null);
   const [type, setType] = useState<'expense' | 'refund'>('expense');
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState('Grocery');
@@ -85,7 +84,11 @@ export function EntrySheet({ open, onClose, entry, defaultDate, categories, onSa
   const chosen = category.trim();
   // The first few, always including the one picked; "More..." opens the rest.
   const missing = !!chosen && !categories.some((c) => c.toLowerCase() === chosen.toLowerCase());
-  const top = categories.slice(0, TOP_CATEGORIES);
+  const picked = categories.find((c) => c.toLowerCase() === chosen.toLowerCase());
+  // A less-used pick (e.g. editing an old expense) takes the last of the top slots, so it is always visible.
+  const top = picked && categories.indexOf(picked) >= TOP_CATEGORIES
+    ? [...categories.slice(0, TOP_CATEGORIES - 1), picked]
+    : categories.slice(0, TOP_CATEGORIES);
   const shown = [...(missing ? [chosen] : []), ...(allCats ? categories : top)];
   const hidden = categories.length - top.length;
   const isOn = (c: string) => c.toLowerCase() === chosen.toLowerCase();
@@ -133,16 +136,6 @@ export function EntrySheet({ open, onClose, entry, defaultDate, categories, onSa
       <input id="b-date" type={precision === 'month' ? 'month' : 'date'} value={date} onChange={(e) => setDate(e.target.value)} />
     );
 
-  // In the one-row strip, keep the picked chip in view (e.g. editing an expense with a less-used category).
-  useEffect(() => {
-    if (!open || allCats) return;
-    const row = catRow.current; const on = row?.querySelector<HTMLElement>('button.on');
-    if (!row) return;
-    row.scrollLeft = 0;
-    if (!on) return;
-    const r = row.getBoundingClientRect(); const c = on.getBoundingClientRect();
-    if (c.left < r.left || c.right > r.right) row.scrollLeft += c.right > r.right ? c.right - r.right + 16 : c.left - r.left - 16;
-  }, [open, allCats, category]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <PanelSheet open={open} onClose={onClose} label={editing ? 'Edit expense' : 'Add an expense'}>
       {confirming && entry ? (
@@ -180,20 +173,21 @@ export function EntrySheet({ open, onClose, entry, defaultDate, categories, onSa
           <input id="b-desc" className="b-input" type="text" maxLength={300} placeholder="A coffee, the weekly shop, a little treat..." value={desc} onChange={(e) => setDesc(e.target.value)} />
 
           <p className="b-field" id="b-cat-label">Category</p>
-          <div className={'b-cats' + (allCats ? '' : ' strip')} role="group" aria-labelledby="b-cat-label" ref={catRow}>
+          <div className="b-cats" role="group" aria-labelledby="b-cat-label">
             {shown.map((c) => (
               <button key={c} type="button" className={isOn(c) ? 'on' : ''} aria-pressed={isOn(c)} onClick={() => setCategory(c)}>
-                <span aria-hidden="true">{categoryStyle(c).icon}</span>
-                {displayCategory(c)}
+                <span className="b-cat-ico" aria-hidden="true">{categoryStyle(c).icon}</span>
+                <span className="b-cat-name">{displayCategory(c)}</span>
               </button>
             ))}
-            {!allCats && hidden > 0 && (
-              <button type="button" className="b-cat-more" aria-expanded={false} onClick={() => setAllCats(true)}>More…</button>
+          </div>
+          <div className="b-cat-tools">
+            {hidden > 0 && (
+              <button type="button" className="b-cat-more" aria-expanded={allCats} onClick={() => setAllCats((a) => !a)}>
+                {allCats ? 'Show fewer' : `All categories (${hidden} more)`}
+              </button>
             )}
-            {allCats && hidden > 0 && (
-              <button type="button" className="b-cat-more" aria-expanded={true} onClick={() => setAllCats(false)}>Fewer</button>
-            )}
-            <button type="button" className="b-cat-add" aria-expanded={adding} onClick={() => { setAdding((a) => !a); setCatError(''); }}>＋ New category</button>
+            <button type="button" className="b-cat-add" aria-expanded={adding} onClick={() => { setAdding((a) => !a); setCatError(''); }}>＋ New</button>
           </div>
           {adding && (
             <div className="b-cat-new">

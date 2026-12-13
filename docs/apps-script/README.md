@@ -1,6 +1,6 @@
 # KakiBudget Apps Script (Google Sheet sync)
 
-`Code.gs` is the script behind your KakiBudget Google Sheet. KakiHome 2.2.0 adds payment **QR codes** to it.
+`Code.gs` is the script behind your KakiBudget Google Sheet. KakiHome 2.2.0 added payment **QR codes** to it, and KakiHome 2.4.0 adds the **fixed costs** list.
 The old site `budget.kakihub.my` keeps working with it unchanged: every older action answers exactly as before.
 
 Until you update, KakiHome keeps QR codes on the device (as in 2.1.0) and the Pay sheet says
@@ -27,3 +27,13 @@ Until you update, KakiHome keeps QR codes on the device (as in 2.1.0) and the Pa
 `id | label | note | updated | image | image2 | ...`. You can rename a code (label, note) or delete its row in the Sheet;
 the phones pick that up on their next sync. Don't edit the `image` cells: the picture is one long text split over them.
 To undo the update, paste the previous `Code.gs` back and deploy a new version the same way. The tab stays, unused.
+
+## Fixed costs (monthly bills)
+
+The list of fixed costs (rent, internet, ...) used to live on each device. With the updated script it lives in the Sheet too, so a new phone gets it on its first sync. Marking a bill paid already synced: that is an ordinary expense.
+
+To turn it on, paste the new `Code.gs` and **redeploy the script as a new version** (same steps as above: *Manage deployments → Edit → Version: New version → Deploy*, not *New deployment*). Until you do, fixed costs stay on the device and nothing else changes.
+
+On the first sync after that, this device's list is joined with the Sheet's by id (this device's copy wins when both have the same one) and anything only on this device is uploaded. After that the Sheet's list is the one every phone follows.
+
+The **Fixed costs** tab (made when the first one is saved) is `id | name | amount | category | dueDay | varies | updated`. You can edit or delete rows by hand; `varies` is `yes` for a bill whose amount changes each month. Rows that make no sense (no name, a due day outside 1 to 31) are ignored.

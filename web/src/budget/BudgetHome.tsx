@@ -33,7 +33,7 @@ import { walletCoins } from './wallet';
 import { playSfx } from '../lib/sound';
 import { Confetti } from '../components/Confetti';
 import { useSheetSync } from './useSheetSync';
-import { moreLabel, readConfig, readQueue, statusLabel } from './lib/sheet';
+import { moreLabel, readConfig, readQueue } from './lib/sheet';
 import { limitPatch, removeLimitPatch, type CategoryScope } from './lib/plan';
 import { rm } from './format';
 import { backupFileName, backupText, buildBackup, buildQrExport, cleanQrCodes, csvFileName, demoPrefs, makeDemo, MAX_BACKUP_BYTES, mergeQr, parseBackup, prefsAfterImport, qrFileNameExport, toCsv } from './lib/backup';
@@ -86,6 +86,9 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
     apply: (records) => store.dispatch(actions.replaceAll(records)),
     qr: store.state.qr,
     applyQr: (qr) => store.dispatch({ type: 'external', state: { qr } }),
+    fixed: store.state.prefs.fixedCosts ?? [],
+    // Straight into prefs, not through `dispatch`: a pull from the Sheet must not be queued back to it.
+    applyFixed: (list) => store.dispatch(actions.setPrefs({ fixedCosts: list })),
     sample,
     blocked: store.state.dataBlocked,
   });
@@ -291,17 +294,20 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
     const next = wasEdit ? fixedCosts.map((f) => (f.id === item.id ? item : f)) : [...fixedCosts, item];
     const action = actions.setPrefs({ fixedCosts: next });
     dispatch(action);
+    if (!sample) sync.putFixed(item);
     setFixedOpen(false);
     notify(wasEdit ? 'Changes saved' : 'Fixed cost added', 'One less thing to remember.' + suffix);
   };
   const deleteFixed = (item: FixedCost) => {
     const before = fixedCosts;
     dispatch(actions.setPrefs({ fixedCosts: before.filter((f) => f.id !== item.id) }));
+    if (!sample) sync.delFixed(item.id);
     setFixedOpen(false);
     const wasSample = sample;
     notify('Fixed cost removed.' + (sample ? ' · sample only' : ''), 'Past payments are kept.', () => {
       if (wasSample !== sampleRef.current) return;
       dispatch(actions.setPrefs({ fixedCosts: before }));
+      if (!sampleRef.current) sync.putFixed(item);
       notify('Fixed cost restored.');
     });
   };
@@ -374,8 +380,7 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
       onAccept: () => { makeItYours(); setSyncOpen(true); },
     });
   };
-  const syncLine = statusLabel(snap, sample);
-  const syncTitle = sample ? 'Sample data is never synced' : snap.status.detail || snap.status.text;
+  // The sync status lives only in Settings (the Google Sheets row), not on the main screen.
   const dotKind = sample ? 'demo' : snap.connected ? snap.status.kind : 'local';
 
 
@@ -584,11 +589,6 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
         )}
         {(store.state.dataBlocked || store.state.issue) && <p className="b-warn" role="alert">{store.state.issue}</p>}
         {store.saveError && !sample && <p className="b-warn" role="alert">This browser could not save the change. Check that browser storage is available.</p>}
-        {/* Only worth a row once a Sheet is connected (or in sample mode); "Saved on this device" alone just pushes the history down. */}
-        {(sample || connected) && <button className="b-sync" onClick={openSync} title={syncTitle} aria-label={`${syncLine}${!sample && snap.status.detail ? '. ' + snap.status.detail : ''}. Open Google Sheets connection`}>
-          <span className={`b-sync-dot ${dotKind}`} aria-hidden="true" />
-          <span>{syncLine}</span>
-        </button>}
         {page === 'home' ? (
           <HomeView
             entries={entries} prefs={{ ...active.prefs, hideAmounts }} month={month} now={now} onMonth={setMonth} onEdit={openEdit} onAdd={openAdd} onCalendar={openCalendar}
@@ -691,7 +691,7 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
       <CategoriesSheet open={catsOpen} onClose={() => setCatsOpen(false)} saved={savedCategories} onAdd={saveCategory} onRemove={removeCategory} />
       <SettingsSheet
         open={settingsOpen} onClose={() => setSettingsOpen(false)}
-        onInsights={() => setPage('insights')} syncLabel={moreLabel(snap, sample)} onSync={openSync}
+        onInsights={() => setPage('insights')} syncLabel={moreLabel(snap, sample)} syncKind={dotKind} onSync={openSync}
         qrCount={codes.length} onPay={() => setQrSheet('pay')} onPlan={() => setLimitOpen(true)} onCategories={() => setCatsOpen(true)}
         motionOn={animate} motionLabel={motionLabel(systemReduced, reduceMotion)} motionLocked={systemReduced}
         onMotion={() => store.dispatch(actions.setPrefs({ reduceMotion: !reduceMotion }))}

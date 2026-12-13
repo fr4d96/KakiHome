@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { SYNC_KEY, SheetSync, type FetchFn } from './sheet';
-import type { QrCode } from './types';
+import type { FixedCost, QrCode } from './types';
 
 // Runs the real Apps Script (`docs/apps-script/Code.gs`) against a pretend spreadsheet: no Google account, no network.
 // Cells behave like Google Sheets: at most 50,000 characters, and a leading apostrophe marks text (it is not stored).
@@ -76,13 +76,14 @@ describe('Code.gs', () => {
   it('older actions answer as before, plus qr.stamp, and never make a QR tab', () => {
     const { post, sheets } = load();
     const put = post({ action: 'put', entry: { id: 'a', date: '2026-12-01', category: 'Grocery', description: 'milk', amount: 5, note: '' } });
-    expect(put).toEqual({ ok: true, entries: [{ id: 'a', date: '2026-12-01', category: 'Grocery', description: 'milk', amount: 5, note: '' }], funds: [], qr: { stamp: 'none' } });
+    expect(put).toEqual({ ok: true, entries: [{ id: 'a', date: '2026-12-01', category: 'Grocery', description: 'milk', amount: 5, note: '' }], funds: [], qr: { stamp: 'none' }, fixedCosts: [] });
     expect(post({ action: 'putFund', fund: { id: 'f', description: 'Pay', amount: 100 } }).funds).toEqual([{ id: 'f', description: 'Pay', amount: 100 }]);
     expect(post({ action: 'replace', entries: [], funds: [] })).toMatchObject({ ok: true, entries: [], funds: [] });
-    expect(post({ action: 'list' })).toEqual({ ok: true, entries: [], funds: [], qr: { stamp: 'none' } });
+    expect(post({ action: 'list' })).toEqual({ ok: true, entries: [], funds: [], qr: { stamp: 'none' }, fixedCosts: [] });
     expect(post({ action: 'nope' })).toEqual({ ok: false, error: 'Unknown action: nope' });
     expect(post({ action: 'list', key: 'wrong' })).toEqual({ ok: false, error: 'Wrong secret key' });
     expect(sheets.has('QR codes')).toBe(false);
+    expect(sheets.has('Fixed costs')).toBe(false);
   });
 
   it('a real-size picture (95,375 characters) is split over cells under the limit and read back whole', () => {
@@ -125,6 +126,49 @@ describe('Code.gs', () => {
   });
 });
 
+describe('Code.gs fixed costs', () => {
+  const cost = { id: 'f1', name: '=Rent', amount: 1200, category: 'Housing', dueDay: 1 };
+
+  it('every answer carries fixedCosts; the tab is only made by the first write', () => {
+    const { post, sheets } = load();
+    expect(post({ action: 'list' }).fixedCosts).toEqual([]);
+    expect(post({ action: 'putFund', fund: { id: 'f', description: 'Pay', amount: 1 } }).fixedCosts).toEqual([]);
+    expect(sheets.has('Fixed costs')).toBe(false);
+    const r = post({ action: 'putFixed', fixed: cost });
+    expect(r).toMatchObject({ ok: true, entries: [], qr: { stamp: 'none' } });
+    expect(r.fixedCosts).toHaveLength(1);
+    expect(sheets.get('Fixed costs')!.grid[0]).toEqual(['id', 'name', 'amount', 'category', 'dueDay', 'varies', 'updated']);
+    expect(post({ action: 'put', entry: { id: 'a', date: '2026-12-01', category: 'X', description: 'x', amount: 1, note: '' } }).fixedCosts).toHaveLength(1);
+  });
+
+  it('put upserts and reads back whole (formula-looking text, varies, no due day); del removes by id', () => {
+    const { post } = load();
+    post({ action: 'putFixed', fixed: cost });
+    post({ action: 'putFixed', fixed: { id: 'f2', name: 'Electricity', amount: 0, category: 'Bills', dueDay: null, varies: true } });
+    let list = post({ action: 'list' }).fixedCosts;
+    expect(list.map((f: { id: string }) => f.id)).toEqual(['f1', 'f2']);
+    expect(list[0]).toMatchObject({ id: 'f1', name: '=Rent', amount: 1200, category: 'Housing', dueDay: 1, varies: false });
+    expect(list[1]).toMatchObject({ id: 'f2', amount: 0, dueDay: null, varies: true });
+    post({ action: 'putFixed', fixed: { ...cost, amount: 1300 } });
+    list = post({ action: 'list' }).fixedCosts;
+    expect(list).toHaveLength(2);
+    expect(list[0].amount).toBe(1300);
+    expect(post({ action: 'delFixed', id: 'f1' }).fixedCosts.map((f: { id: string }) => f.id)).toEqual(['f2']);
+    expect(post({ action: 'delFixed', id: 'nope' }).fixedCosts).toHaveLength(1);
+  });
+
+  it('refuses bad fixed costs with a "Bad fixed cost" error and changes nothing', () => {
+    const { post } = load();
+    expect(post({ action: 'putFixed', fixed: { ...cost, name: ' ' } }).error).toMatch(/^Bad fixed cost/);
+    expect(post({ action: 'putFixed', fixed: { ...cost, amount: 0 } }).error).toMatch(/^Bad fixed cost/);
+    expect(post({ action: 'putFixed', fixed: { ...cost, amount: -5 } }).error).toMatch(/^Bad fixed cost/);
+    expect(post({ action: 'putFixed', fixed: { ...cost, dueDay: 32 } }).error).toMatch(/^Bad fixed cost/);
+    expect(post({ action: 'putFixed', fixed: { ...cost, dueDay: 2.5 } }).error).toMatch(/^Bad fixed cost/);
+    expect(post({ action: 'putFixed' }).error).toMatch(/^Bad fixed cost/);
+    expect(post({ action: 'list' }).fixedCosts).toEqual([]);
+  });
+});
+
 describe('the app against the real Code.gs', () => {
   it('two phones: a code added on one reaches the other, a delete follows, expenses keep syncing', async () => {
     const { post } = load();
@@ -152,5 +196,33 @@ describe('the app against the real Code.gs', () => {
     await b.sync.flush();
     expect(b.env.qr).toEqual([]);
     expect(b.sync.getSnapshot()).toMatchObject({ qr: 'on', waiting: 0, status: { kind: 'ok' } });
+  });
+
+  it('two phones: fixed costs added on one reach the other, a delete follows', async () => {
+    const { post } = load();
+    const fetchFn: FetchFn = async (_url, init) => ({ ok: true, status: 200, json: async () => post(JSON.parse(String(init.body))) });
+    const phone = (fixed: FixedCost[]) => {
+      const mem = new Map([[SYNC_KEY, JSON.stringify({ url: 'https://script.google.com/macros/s/X/exec', key: KEY })]]);
+      const env = { fixed, records: { entries: [], funds: [] } as never };
+      const sync = new SheetSync({
+        storage: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => { mem.set(k, v); }, removeItem: (k) => { mem.delete(k); } },
+        fetch: fetchFn, isOnline: () => true, disabled: () => false,
+        getRecords: () => env.records, applyRecords: (r) => { env.records = r as never; },
+        getFixed: () => env.fixed, applyFixed: (l) => { env.fixed = l; },
+      });
+      return { sync, env };
+    };
+    const rent: FixedCost = { id: 'r', name: 'Rent', amount: 1200, category: 'Housing', dueDay: 1 };
+    const a = phone([rent]);
+    await a.sync.flush();
+    const b = phone([]);
+    await b.sync.flush();
+    expect(b.env.fixed).toEqual([rent]);
+    a.env.fixed = [];
+    a.sync.delFixed('r');
+    await new Promise((r) => setTimeout(r, 0));
+    await b.sync.flush();
+    expect(b.env.fixed).toEqual([]);
+    expect(b.sync.getSnapshot()).toMatchObject({ fixed: 'on', waiting: 0 });
   });
 });

@@ -1,6 +1,6 @@
-import { cleanQrCodes, mergeQr, normalise } from './backup';
+import { cleanFixedCosts, cleanQrCodes, mergeQr, normalise } from './backup';
 import type { BudgetAction } from './store';
-import type { BudgetRecords, Entry, Fund, QrCode } from './types';
+import type { BudgetRecords, Entry, FixedCost, Fund, QrCode } from './types';
 
 /**
  * Google Sheet sync, ported from KakiBudget's app.js (`api`, `queueOperation`, `flush`, `applyRemote`, connect and
@@ -18,6 +18,8 @@ export const SYNC_KEY = 'house-spending-tracker.sync';
 export const QUEUE_KEY = 'house-spending-tracker.queue';
 /** KakiHome only: which QR list this device last took from the Sheet, and whether the Sheet's script knows QR codes. */
 export const QR_SYNC_KEY = 'kakibudget.qr-sync.v1';
+/** KakiHome only: whether the Sheet's script keeps the fixed-costs list, and whether this device has joined its list with it. */
+export const FIXED_SYNC_KEY = 'kakibudget.fixed-sync.v1';
 /** Largest image a QR code may have to be kept in the Sheet (Code.gs refuses bigger; it splits images over cells). */
 export const QR_SHEET_MAX = 1_000_000;
 export const TIMEOUT_MS = 20000;
@@ -34,10 +36,12 @@ export type SheetOp =
   | { action: 'replace'; entries: Entry[]; funds: Fund[] }
   | { action: 'listQr' }
   | { action: 'putQr'; code: QrCode }
-  | { action: 'delQr'; id: string };
+  | { action: 'delQr'; id: string }
+  | { action: 'putFixed'; fixed: FixedCost }
+  | { action: 'delFixed'; id: string };
 
 /** `qr` comes only from an updated Code.gs: the QR tab's fingerprint, and for putQr / delQr the one from before. */
-export type SheetResponse = { ok: true; entries: unknown[]; funds?: unknown[]; qr?: { stamp: string; prev?: string }; qrCodes?: unknown[] };
+export type SheetResponse = { ok: true; entries: unknown[]; funds?: unknown[]; qr?: { stamp: string; prev?: string }; qrCodes?: unknown[]; fixedCosts?: unknown[] };
 
 /** Does the connected Sheet keep QR codes? 'unknown' until it has answered once. */
 export type QrSupport = 'unknown' | 'on' | 'old';
@@ -46,6 +50,13 @@ const QR_ACTIONS = new Set(['listQr', 'putQr', 'delQr']);
 export const isQrOp = (op: { action: string }): boolean => QR_ACTIONS.has(op.action);
 /** A QR request the Sheet will never accept: an old script, or a code it refuses. Dropped instead of retried. */
 const permanentQrError = (msg: string): boolean => /^Unknown action|^Bad QR code/.test(msg);
+/** Does the connected Sheet keep the fixed-costs list? 'unknown' until it has answered once. */
+export type FixedSupport = 'unknown' | 'on' | 'old';
+
+const FIXED_ACTIONS = new Set(['putFixed', 'delFixed']);
+export const isFixedOp = (op: { action: string }): boolean => FIXED_ACTIONS.has(op.action);
+/** A fixed-cost request the Sheet will never accept: an old script, or a cost it refuses. Dropped instead of retried. */
+const permanentFixedError = (msg: string): boolean => /^Unknown action|^Bad fixed cost/.test(msg);
 /** A code small and clean enough to keep in the Sheet. */
 export const qrSheetable = (q: QrCode): boolean => q.image.length <= QR_SHEET_MAX && cleanQrCodes([q]).length === 1;
 
@@ -139,6 +150,19 @@ export function readQueue(storage: Pick<Storage, 'getItem'> | null): SheetOp[] {
   } catch { return []; }
 }
 
+type FixedSyncState = { support: FixedSupport; merged: boolean };
+const FIXED_FRESH: FixedSyncState = { support: 'unknown', merged: false };
+
+/** What this device knows about the Sheet's fixed costs. */
+export function readFixedSync(storage: Pick<Storage, 'getItem'> | null): FixedSyncState {
+  try {
+    const raw = storage?.getItem(FIXED_SYNC_KEY);
+    const v = raw == null ? null : JSON.parse(raw);
+    const support = v?.support === 'on' || v?.support === 'old' ? v.support : 'unknown';
+    return { support, merged: support === 'on' && v?.merged === true };
+  } catch { return { ...FIXED_FRESH }; }
+}
+
 type QrSyncState = { stamp: string | null; support: QrSupport };
 const QR_FRESH: QrSyncState = { stamp: null, support: 'unknown' };
 
@@ -168,7 +192,7 @@ export type ConnectCheck =
   | { kind: 'choice'; conf: SheetConfig; remote: Remote; sheet: Counts; device: Counts; text: string };
 
 /** The Sheet's answer, cleaned the way app.js does (`normalise(remote, true)`). */
-export type Remote = BudgetRecords & { skipped: string[]; qr?: SheetResponse['qr'] };
+export type Remote = BudgetRecords & { skipped: string[]; qr?: SheetResponse['qr']; fixedCosts?: unknown[] };
 
 export type SheetSyncOptions = {
   storage: KV | null;
@@ -185,16 +209,21 @@ export type SheetSyncOptions = {
   getQr?: () => QrCode[];
   /** Replace this device's QR codes with the Sheet's (must not queue anything). */
   applyQr?: (codes: QrCode[]) => void;
+  /** The fixed costs on this device right now. */
+  getFixed?: () => FixedCost[];
+  /** Replace this device's fixed costs with the Sheet's (must not queue anything). */
+  applyFixed?: (list: FixedCost[]) => void;
   timeoutMs?: number;
 };
 
-export type SyncSnapshot = { connected: boolean; status: SyncStatus; waiting: number; syncing: boolean; qr: QrSupport };
+export type SyncSnapshot = { connected: boolean; status: SyncStatus; waiting: number; syncing: boolean; qr: QrSupport; fixed: FixedSupport };
 
 /** The sync engine. Subscribe with `subscribe` / `getSnapshot` (works with `useSyncExternalStore`). */
 export class SheetSync {
   private conf: SheetConfig | null;
   private queue: SheetOp[];
   private qr: QrSyncState;
+  private fixed: FixedSyncState;
   private syncing = false;
   private status: SyncStatus;
   private snap: SyncSnapshot;
@@ -204,6 +233,7 @@ export class SheetSync {
     this.conf = readConfig(o.storage);
     this.queue = readQueue(o.storage);
     this.qr = readQrSync(o.storage);
+    this.fixed = readFixedSync(o.storage);
     this.status = this.conf ? READY : SAVED_HERE;
     this.snap = this.makeSnap();
   }
@@ -215,7 +245,7 @@ export class SheetSync {
   get waiting(): number { return this.queue.length; }
 
   private makeSnap(): SyncSnapshot {
-    return { connected: !!this.conf, status: this.status, waiting: this.queue.length, syncing: this.syncing, qr: this.qr.support };
+    return { connected: !!this.conf, status: this.status, waiting: this.queue.length, syncing: this.syncing, qr: this.qr.support, fixed: this.fixed.support };
   }
   private emit() {
     this.snap = this.makeSnap();
@@ -242,6 +272,18 @@ export class SheetSync {
     try { this.o.storage?.setItem(QR_SYNC_KEY, JSON.stringify(this.qr)); } catch { /* only costs one extra download */ }
   }
 
+  private setFixed(next: Partial<FixedSyncState>) {
+    this.fixed = { ...this.fixed, ...next };
+    try { this.o.storage?.setItem(FIXED_SYNC_KEY, JSON.stringify(this.fixed)); } catch { /* only costs one more merge */ }
+  }
+
+  /** The Sheet answered without `fixedCosts`: its script predates them. They stay on this device; nothing is sent. */
+  private fixedOld() {
+    this.queue = this.queue.filter((op) => !isFixedOp(op));
+    this.saveQueue();
+    this.setFixed({ support: 'old', merged: false });
+  }
+
   /** The Sheet answered without `qr`: its script predates QR codes. They stay on this device; nothing QR is sent. */
   private qrOld() {
     this.queue = this.queue.filter((op) => !isQrOp(op));
@@ -256,9 +298,11 @@ export class SheetSync {
   queueOperation(op: SheetOp): void {
     if (!this.conf) return;
     const qrOp = isQrOp(op);
-    if (qrOp ? this.qr.support === 'old' : this.o.disabled()) return;
+    const fixedOp = isFixedOp(op);
+    if (fixedOp && (this.fixed.support === 'old' || this.o.disabled())) return;
+    if (qrOp ? this.qr.support === 'old' : !fixedOp && this.o.disabled()) return;
     if (op.action === 'putQr' && !qrSheetable(op.code)) return;
-    if (op.action === 'replace') this.queue = this.queue.filter(isQrOp);
+    if (op.action === 'replace') this.queue = this.queue.filter((x) => isQrOp(x) || isFixedOp(x));
     this.queue.push(clone(op));
     this.saveQueue();
     this.emit();
@@ -275,6 +319,11 @@ export class SheetSync {
   putQr(code: QrCode): void { this.queueOperation({ action: 'putQr', code }); }
   /** A QR code was deleted on this device. */
   delQr(id: string): void { this.queueOperation({ action: 'delQr', id }); }
+
+  /** A fixed cost was added or changed on this device (also: restored after undo). */
+  putFixed(fixed: FixedCost): void { this.queueOperation({ action: 'putFixed', fixed }); }
+  /** A fixed cost was deleted on this device. */
+  delFixed(id: string): void { this.queueOperation({ action: 'delFixed', id }); }
 
   // ---- sending ----
   private applyRemote(remote: Remote) {
@@ -314,10 +363,12 @@ export class SheetSync {
           try {
             res = await callSheet(this.o.fetch, op, conf, this.o.timeoutMs);
           } catch (err) {
-            // An old script, or a code it refuses: that QR request can never succeed, so it must not hold up the rest.
-            if (!(err instanceof SheetError) || !isQrOp(op) || !permanentQrError(err.message)) throw err;
+            // An old script, or a code / fixed cost it refuses: that request can never succeed, so it must not hold up the rest.
+            const fixedOp = isFixedOp(op);
+            const permanent = fixedOp ? permanentFixedError : permanentQrError;
+            if (!(err instanceof SheetError) || !(fixedOp || isQrOp(op)) || !permanent(err.message)) throw err;
             if (this.conf !== conf) return;
-            if (/^Unknown action/.test(err.message)) this.qrOld();
+            if (/^Unknown action/.test(err.message)) { if (fixedOp) this.fixedOld(); else this.qrOld(); }
             else if (this.queue[0] === op) { this.queue.shift(); this.saveQueue(); }
             this.emit();
             continue;
@@ -326,11 +377,13 @@ export class SheetSync {
           if (this.queue[0] === op) { this.queue.shift(); this.saveQueue(); this.emit(); }
           out = res;
           this.noteQr(res, op);
+          this.noteFixed(res);
         }
         if (!out) {
           out = await callSheet(this.o.fetch, { action: 'list' }, conf, this.o.timeoutMs);
           if (this.conf !== conf) return;
           this.noteQr(out, { action: 'list' });
+          this.noteFixed(out);
         }
         if (this.queue.length) continue;
         // The Sheet's QR codes changed since this device last took them: fetch them (only then: they are big).
@@ -341,6 +394,7 @@ export class SheetSync {
           if (this.queue.length) continue; // a change made meanwhile goes first; its answer says whether to look again
           if (!this.takeQr(list)) continue; // codes only on this device were queued for upload: send them first
         }
+        if (!this.takeFixed(out)) continue; // fixed costs only on this device were queued for upload: send them first
         this.applyRemote(normalise(out, true));
         break;
       }
@@ -351,6 +405,40 @@ export class SheetSync {
       this.emit();
       if (this.conf && this.conf !== conf && !this.o.disabled()) queueMicrotask(() => { void this.flush(); });
     }
+  }
+
+  /** Learn from an answer whether the script keeps fixed costs. */
+  private noteFixed(res: SheetResponse) {
+    if (!Array.isArray(res.fixedCosts)) { if (this.fixed.support !== 'old') this.fixedOld(); return; }
+    if (this.fixed.support !== 'on') this.setFixed({ support: 'on', merged: false });
+  }
+
+  /**
+   * Take the Sheet's fixed costs (the Sheet is the source of truth, like expenses). The first time with this Sheet,
+   * both lists are joined by id (this device wins on the same id) and what the Sheet lacks or has differently is
+   * queued for upload; returns false when it queued any. Never queues anything on later pulls.
+   */
+  private takeFixed(res: SheetResponse): boolean {
+    if (this.fixed.support !== 'on' || !Array.isArray(res.fixedCosts)) return true;
+    const remote = cleanFixedCosts(res.fixedCosts);
+    const local = this.o.getFixed?.() ?? [];
+    if (!this.fixed.merged) {
+      const ids = new Set(local.map((f) => f.id));
+      const joined = [...local, ...remote.filter((f) => !ids.has(f.id))];
+      const theirs = new Map(remote.map((f) => [f.id, JSON.stringify(f)]));
+      const mine = local.filter((f) => theirs.get(f.id) !== JSON.stringify(f));
+      this.setFixed({ merged: true });
+      if (JSON.stringify(joined) !== JSON.stringify(local)) this.o.applyFixed?.(joined);
+      if (mine.length) {
+        for (const fixed of mine) this.queue.push(clone({ action: 'putFixed', fixed }));
+        this.saveQueue();
+        this.emit();
+        return false;
+      }
+      return true;
+    }
+    if (JSON.stringify(remote) !== JSON.stringify(local)) this.o.applyFixed?.(remote);
+    return true;
   }
 
   /** Learn from an answer whether the script keeps QR codes, and keep step with our own QR changes. */
@@ -400,6 +488,7 @@ export class SheetSync {
     if (only !== 'queue') {
       this.conf = readConfig(this.o.storage);
       this.qr = readQrSync(this.o.storage);
+      this.fixed = readFixedSync(this.o.storage);
       this.status = this.conf ? READY : SAVED_HERE;
     }
     this.emit();
@@ -413,7 +502,7 @@ export class SheetSync {
     if (problem) return { kind: 'error', message: problem };
     try {
       const res = await callSheet(this.o.fetch, { action: 'list' }, conf, this.o.timeoutMs);
-      const remote: Remote = { ...normalise(res, true), qr: res.qr };
+      const remote: Remote = { ...normalise(res, true), qr: res.qr, fixedCosts: res.fixedCosts };
       const local = this.o.getRecords();
       const sheet = { entries: remote.entries.length, funds: remote.funds.length };
       const device = { entries: local.entries.length, funds: local.funds.length };
@@ -446,11 +535,13 @@ export class SheetSync {
       this.conf = { url: conf.url, key: conf.key };
       this.queue = [];
       this.saveQueue();
+      this.setFixed({ ...FIXED_FRESH }); // fixed costs are joined by id on the next sync, like QR codes
       this.setQr({ ...QR_FRESH }); // QR codes are merged, not chosen: the next sync joins both lists
       if (keep === 'sheet' && remote) {
         this.applyRemote(remote);
         // An updated script: join the QR lists now. An old one: QR codes stay here, and there is nothing to send.
-        if (remote.qr) void this.flush(); else this.qrOld();
+        if (!remote.fixedCosts) this.fixedOld();
+        if (remote.qr || remote.fixedCosts) void this.flush(); else this.qrOld();
       } else {
         this.setStatus('Connection ready', 'idle');
         const { entries, funds } = this.o.getRecords();
@@ -468,12 +559,14 @@ export class SheetSync {
       this.o.storage?.removeItem(SYNC_KEY);
       this.o.storage?.removeItem(QUEUE_KEY);
       this.o.storage?.removeItem(QR_SYNC_KEY);
+      this.o.storage?.removeItem(FIXED_SYNC_KEY);
     } catch {
       return 'Could not update browser storage.';
     }
     this.conf = null;
     this.queue = [];
     this.qr = { ...QR_FRESH };
+    this.fixed = { ...FIXED_FRESH };
     this.setStatus('Saved on this device', 'local');
     return null;
   }

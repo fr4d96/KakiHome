@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { QUEUE_KEY, SYNC_KEY, SheetSync, type FetchFn, type KV, type SyncSnapshot } from './lib/sheet';
 import type { BudgetAction } from './lib/store';
-import type { BudgetRecords, QrCode } from './lib/types';
+import type { BudgetRecords, FixedCost, QrCode } from './lib/types';
 
 type Options = {
   /** The records on this device (real data, not the sample). */
@@ -12,6 +12,10 @@ type Options = {
   qr: QrCode[];
   /** Replace this device's QR codes with the Sheet's (must not queue anything). */
   applyQr: (codes: QrCode[]) => void;
+  /** This device's fixed costs (real ones, not the sample's). */
+  fixed: FixedCost[];
+  /** Replace this device's fixed costs with the Sheet's (must not queue anything). */
+  applyFixed: (list: FixedCost[]) => void;
   /** Sample mode: never queued, sent or pulled. */
   sample: boolean;
   /** Saved data could not be read: leave it alone, do not overwrite it from the Sheet. */
@@ -28,9 +32,9 @@ function safeStorage(): KV | null {
  * visible again; follows connection changes made in another tab. `fetch` and `navigator.onLine` are read when used, so
  * a test can stub `window.fetch` before the first request.
  */
-export function useSheetSync({ records, apply, qr, applyQr, sample, blocked }: Options): { sync: SheetSync; snap: SyncSnapshot; queueAfterReplace: (a: BudgetAction) => void } {
-  const live = useRef({ records, apply, qr, applyQr, sample, blocked });
-  live.current = { records, apply, qr, applyQr, sample, blocked };
+export function useSheetSync({ records, apply, qr, applyQr, fixed, applyFixed, sample, blocked }: Options): { sync: SheetSync; snap: SyncSnapshot; queueAfterReplace: (a: BudgetAction) => void } {
+  const live = useRef({ records, apply, qr, applyQr, fixed, applyFixed, sample, blocked });
+  live.current = { records, apply, qr, applyQr, fixed, applyFixed, sample, blocked };
 
   const ref = useRef<SheetSync | null>(null);
   if (!ref.current) {
@@ -44,6 +48,8 @@ export function useSheetSync({ records, apply, qr, applyQr, sample, blocked }: O
       applyRecords: (r) => { if (JSON.stringify(r) !== JSON.stringify(live.current.records)) live.current.apply(r); },
       getQr: () => live.current.qr,
       applyQr: (codes) => { live.current.applyQr(codes); },
+      getFixed: () => live.current.fixed,
+      applyFixed: (list) => { live.current.applyFixed(list); },
     });
   }
   const sync = ref.current;

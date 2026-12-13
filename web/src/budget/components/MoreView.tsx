@@ -5,6 +5,8 @@ type Props = {
   onInsights: () => void;
   /** Sub-text for the Sheet row ("Synced with Sheets", "Optional. Keep your devices in step."). */
   syncLabel: string;
+  /** Colour of the sync dot: ok, warn, busy, local, idle or demo (the b-sync-dot classes). */
+  syncKind: string;
   onSync: () => void;
   qrCount: number;
   onPay: () => void;
@@ -58,6 +60,15 @@ export function MoreView(p: Props) {
   return (
     <div className="b-more-page">
       <section className="b-card">
+        <ul className="b-list">
+          <Row
+            icon="☁️" bg={BLUE[0]} color={BLUE[1]} title="Google Sheets" sub={p.syncLabel} onClick={p.onSync}
+            end={<><span className={`b-sync-dot ${p.syncKind}`} aria-hidden="true" /><span className="b-chev" aria-hidden="true">›</span></>}
+          />
+        </ul>
+      </section>
+
+      <section className="b-card">
         <p className="b-eyebrow">THE BIGGER PICTURE</p>
         <ul className="b-list">
           <Row icon="📊" bg={GREEN[0]} color={GREEN[1]} title="Spending insights" sub="Yearly totals, averages & all-time trends" onClick={p.onInsights} />
@@ -75,7 +86,6 @@ export function MoreView(p: Props) {
       <section className="b-card">
         <p className="b-eyebrow">YOUR DATA, YOUR WAY</p>
         <ul className="b-list">
-          <Row icon="☁️" bg={BLUE[0]} color={BLUE[1]} title="Google Sheets connection" sub={p.syncLabel} onClick={p.onSync} />
           <Row icon="⬇" bg={GREEN[0]} color={GREEN[1]} title="Download a backup" sub="Expenses, funds & budget settings as JSON" onClick={p.onBackup} />
           <Row icon="⬆" bg={GREEN[0]} color={GREEN[1]} title="Import a backup" sub="Bring your existing KakiBudget data along" onClick={() => backup.current?.click()} />
           <Row icon="📄" bg={BLUE[0]} color={BLUE[1]} title="Export a spreadsheet" sub="All your expenses, in a simple CSV file" onClick={p.onCsv} />
