@@ -487,27 +487,44 @@ h1 span { color: var(--sun); }
 .backup-btns .ghost { flex: 1; }
 
 /* first-run walkthrough */
-.walk-wrap { position: fixed; inset: 0; z-index: 90; display: flex; align-items: flex-end; justify-content: center; }
-.walk-backdrop { position: absolute; inset: 0; background: rgba(0, 10, 20, 0.65); animation: walk-fade 0.3s both; }
-.walk-card {
-  position: relative; width: 100%; max-width: 480px; padding: 18px calc(var(--sar) + 20px) max(calc(var(--sab) + 4px), 20px) calc(var(--sal) + 20px);
-  border-radius: 28px 28px 0 0; background: #26238a; border-top: 1px solid var(--card-b);
-  animation: walk-up 0.45s var(--spring) both;
+.walk-wrap { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; padding: calc(var(--sat) + 12px) calc(var(--sar) + 12px) calc(var(--sab) + 12px) calc(var(--sal) + 12px); }
+/* transparent tap-catcher over the whole app; dims the screen itself when there is no spotlight */
+.walk-block { position: absolute; inset: 0; z-index: 0; }
+.walk-wrap.plain .walk-block { background: rgba(0, 10, 20, 0.72); animation: walk-fade 0.3s both; }
+/* the hole: its huge shadow is the dimmer, the ring pulses around it */
+.walk-hole {
+  position: absolute; z-index: 1; pointer-events: none; border-radius: 18px;
+  box-shadow: 0 0 0 200vmax rgba(0, 10, 20, 0.72);
+  transition: top 0.35s var(--spring), left 0.35s var(--spring), width 0.35s var(--spring), height 0.35s var(--spring);
 }
-.walk-skip { position: absolute; top: 14px; right: calc(var(--sar) + 16px); padding: 6px 10px; border-radius: 10px; color: var(--muted); font-weight: 700; }
-.walk-step { padding: 18px 0 6px; text-align: center; animation: walk-fade 0.3s both; min-height: 210px; }
-.walk-icon { font-size: 3rem; line-height: 1; margin-bottom: 10px; }
-.walk-step h2 { margin: 0 0 8px; outline: none; }
-.walk-dots { display: flex; justify-content: center; gap: 8px; margin: 14px 0 4px; }
-.walk-dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, 0.25); transition: width 0.3s var(--spring), background 0.2s; }
-.walk-dot.on { width: 22px; border-radius: 9px; background: var(--aqua); }
+.walk-hole::after { content: ''; position: absolute; inset: -3px; border-radius: 21px; border: 2px solid var(--aqua); animation: walk-pulse 1.6s ease-in-out infinite; }
+.walk-card {
+  position: relative; z-index: 2; width: 100%; max-width: 420px; max-height: 100%; overflow-y: auto; padding: 14px 20px 16px;
+  border-radius: 24px; background: #26238a; border: 1px solid var(--card-b);
+  animation: walk-pop 0.35s var(--spring) both;
+}
+.walk-wrap.spot .walk-card { position: absolute; left: calc(var(--sal) + 12px); right: calc(var(--sar) + 12px); width: auto; margin-inline: auto; overflow: visible; max-height: calc(100% - var(--sat) - var(--sab) - 24px); transition: top 0.35s var(--spring); }
+/* the lit button already shows what the step is about: drop the emoji to keep the card short */
+.walk-wrap.spot .walk-icon { display: none; }
+.walk-card.overlap .walk-arrow { display: none; }
+.walk-arrow { position: absolute; left: var(--ax, 50%); width: 14px; height: 14px; margin-left: -7px; background: #26238a; transform: rotate(45deg); pointer-events: none; }
+.walk-card.place-below .walk-arrow { top: -8px; border-left: 1px solid var(--card-b); border-top: 1px solid var(--card-b); }
+.walk-card.place-above .walk-arrow { bottom: -8px; border-right: 1px solid var(--card-b); border-bottom: 1px solid var(--card-b); }
+.walk-skip { position: absolute; z-index: 1; top: 10px; right: 14px; padding: 6px 10px; border-radius: 10px; color: var(--muted); font-weight: 700; }
+.walk-step { padding: 14px 0 4px; text-align: center; animation: walk-fade 0.3s both; }
+.walk-icon { font-size: 2.2rem; line-height: 1; margin-bottom: 8px; }
+.walk-step h2 { margin: 0 0 6px; outline: none; }
+.walk-step p { margin: 0; }
+.walk-dots { display: flex; justify-content: center; gap: 6px; margin: 12px 0 10px; }
+.walk-dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, 0.25); transition: width 0.3s var(--spring), background 0.2s; }
+.walk-dot.on { width: 18px; border-radius: 9px; background: var(--aqua); }
 .walk-nav { display: flex; gap: 10px; }
 .walk-nav .ghost { flex: 1; }
 .walk-nav .primary { flex: 2; }
-@keyframes walk-up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes walk-pop { from { transform: scale(0.94); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes walk-fade { from { opacity: 0; } to { opacity: 1; } }
-@media (min-width: 560px) { .walk-wrap { align-items: center; } .walk-card { border-radius: 28px; } }
-@media (prefers-reduced-motion: reduce) { .walk-card, .walk-backdrop, .walk-step { animation: none; } }
+@keyframes walk-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { .walk-card, .walk-block, .walk-step { animation: none; } .walk-hole, .walk-wrap.spot .walk-card { transition: none; } .walk-hole::after { animation: none; } }
 
 /* pet picker (Settings + walkthrough) */
 .pet-picker { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 6px 0 10px; }

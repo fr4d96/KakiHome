@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { isStandalone, isTauri } from '../lib/reminders';
 import { installMode, installNow, onInstallChange, dismissInstall, type InstallMode } from '../lib/install';
 import { AndroidSteps, IosSteps, MacSteps } from './InstallPrompt';
@@ -26,7 +26,7 @@ function markSeen() {
   }
 }
 
-/** Steps with the pet's current name filled in. */
+/** Steps with the pet's current name filled in. `target` is a data-tour id in App.tsx; no target (or not on screen) = centered card. */
 const baseSteps = (name: string): Step[] => [
   {
     icon: '🥚',
@@ -37,26 +37,66 @@ const baseSteps = (name: string): Step[] => [
   {
     icon: '💧',
     title: `Keep ${name} hydrated`,
-    body: `Tap a 💧 button after you drink to log it. Fall behind your day’s pace and ${name} gets thirsty, then dries out, and with no water at all they faint! Don’t overdo it either: past 150% of your goal they get waterlogged. Need another amount? Tap Custom. Added by mistake? Remove it from the Sip log.`,
+    body: 'Tap a 💧 after you drink to log it. Need another amount? Tap Custom.',
+    target: 'quick',
   },
   {
     icon: '🫧',
     title: `Fill up ${name}`,
-    body: `The orb fills as you head toward your daily goal, and ${name} cheers you on. Hit the goal to see a little celebration.`,
+    body: `The orb fills toward your daily goal. Fall behind and ${name} gets thirsty, dries out, then faints. Past 150% they get waterlogged!`,
+    target: 'orb',
   },
   {
     icon: '🎮',
-    title: 'Level up & earn stars',
-    body: `Every sip earns XP to level up ${name}. Clear the 3 daily quests for bonus XP, and collect up to ★★★ per day on the week map.`,
+    title: 'Level up',
+    body: `Every sip earns XP to level up ${name}. Tap the bar to see the ranks.`,
+    target: 'xp',
+  },
+  {
+    icon: '📜',
+    title: 'Daily quests',
+    body: 'Clear the 3 daily quests for bonus XP.',
+    target: 'quests',
+  },
+  {
+    icon: '🗺️',
+    title: 'Week map',
+    body: 'Collect up to ★★★ a day and watch your week fill up.',
+    target: 'map',
+  },
+  {
+    icon: '💧',
+    title: 'Sip log',
+    body: 'See today’s sips here. Added one by mistake? Remove it.',
+    target: 'log',
+  },
+  {
+    icon: '🏅',
+    title: 'Badges & shop',
+    body: `Unlock badges as you go, then spend your coins in the shop on goodies for ${name}.`,
+    target: 'nav',
+  },
+  {
+    icon: '🔄',
+    title: 'ml or sips',
+    body: 'Tap here to count in ml or in sips, whichever feels natural.',
+    target: 'unit',
   },
   {
     icon: '⚙️',
     title: 'Make it yours',
-    body: 'Open Settings (the gear, top right) to set your goal, count in ml or sips, edit cup sizes, turn on reminders, or back up your history.',
+    body: 'Settings holds your goal, cup sizes, reminders and backups. You can replay this tour from there.',
+    target: 'settings',
+  },
+  {
+    icon: '🔀',
+    title: 'Two apps in one',
+    body: 'Tap the title to switch between KakiMizu and KakiBudget.',
+    target: 'title',
   },
 ];
 
-type Step = { icon: string; title: string; body: string; install?: InstallMode; picker?: boolean };
+type Step = { icon: string; title: string; body: string; install?: InstallMode; picker?: boolean; target?: string };
 
 /** Last step, tailored to what this browser can do. None where installing isn't possible (e.g. Firefox). */
 function installStep(mode: InstallMode | null, name: string): Step[] {
@@ -71,6 +111,24 @@ function installStep(mode: InstallMode | null, name: string): Step[] {
   return [];
 }
 
+type Rect = { top: number; left: number; width: number; height: number };
+const PAD = 8;
+const GAP = 14;
+
+/** Rect of a data-tour element, padded; null when it's missing or hidden. Scrolls it into view first if needed. */
+function measureTarget(id: string | undefined, scroll: boolean): Rect | null {
+  if (!id) return null;
+  const el = document.querySelector<HTMLElement>(`[data-tour="${id}"]`);
+  if (!el) return null;
+  let r = el.getBoundingClientRect();
+  if (r.width === 0 || r.height === 0) return null;
+  if (scroll && (r.top < 0 || r.bottom > window.innerHeight)) {
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    r = el.getBoundingClientRect();
+  }
+  return { top: r.top - PAD, left: r.left - PAD, width: r.width + PAD * 2, height: r.height + PAD * 2 };
+}
+
 type Props = { open: boolean; onClose: () => void; settings: Settings; onChange: (patch: Partial<Settings>) => void };
 
 export function Walkthrough({ open, onClose, settings, onChange }: Props) {
@@ -82,6 +140,44 @@ export function Walkthrough({ open, onClose, settings, onChange }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const last = i === STEPS.length - 1;
+  const targetId = STEPS[Math.min(i, STEPS.length - 1)]?.target;
+  const [rect, setRect] = useState<Rect | null>(null);
+  const [vp, setVp] = useState({ w: window.innerWidth, h: window.innerHeight });
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [cardH, setCardH] = useState(0);
+  const [safe, setSafe] = useState({ top: 12, bottom: 12 });
+
+  // After each render, read the card's real height and the wrap's padding (safe-area insets + 12px, resolved to px).
+  useLayoutEffect(() => {
+    const h = dialogRef.current?.offsetHeight ?? 0;
+    if (h && h !== cardH) setCardH(h);
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const cs = getComputedStyle(wrap);
+    const t = parseFloat(cs.paddingTop) || 12;
+    const b = parseFloat(cs.paddingBottom) || 12;
+    if (t !== safe.top || b !== safe.bottom) setSafe({ top: t, bottom: b });
+  });
+
+  const remeasure = useCallback(() => {
+    setVp({ w: window.innerWidth, h: window.innerHeight });
+    setRect(measureTarget(targetId, false));
+  }, [targetId]);
+
+  // Measure on step change (scrolling the target into view first), and again on resize / scroll.
+  useEffect(() => {
+    if (!open) return;
+    setVp({ w: window.innerWidth, h: window.innerHeight });
+    setRect(measureTarget(targetId, true));
+    const t = window.setTimeout(remeasure, 350);
+    window.addEventListener('resize', remeasure);
+    window.addEventListener('scroll', remeasure, true);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener('resize', remeasure);
+      window.removeEventListener('scroll', remeasure, true);
+    };
+  }, [open, targetId, remeasure]);
 
   // Chrome can fire beforeinstallprompt a few seconds after load: upgrade the last step when it does.
   useEffect(() => onInstallChange(() => setMode(installMode())), []);
@@ -151,10 +247,42 @@ export function Walkthrough({ open, onClose, settings, onChange }: Props) {
   else if (step.install === 'mac-safari') body = <MacSteps />;
   else if (step.picker) body = <PetPicker value={settings.pet} onChange={(pet) => onChange({ pet })} />;
 
+  // Card goes on the preferred side (above when the hole is in the lower half), else the side where it fits,
+  // else the roomier side, running over the hole's edge rather than scrolling inside itself.
+  let cardStyle: CSSProperties | undefined;
+  let place: 'above' | 'below' | 'center' = 'center';
+  let overlap = false;
+  if (rect) {
+    const h = cardH || 260;
+    const bottom = rect.top + rect.height;
+    const roomAbove = rect.top - GAP - safe.top;
+    const roomBelow = vp.h - safe.bottom - bottom - GAP;
+    const lower = rect.top + rect.height / 2 > vp.h / 2;
+    const [first, second] = lower ? (['above', 'below'] as const) : (['below', 'above'] as const);
+    const fits = (side: 'above' | 'below') => (side === 'above' ? roomAbove : roomBelow) >= h;
+    place = fits(first) ? first : fits(second) ? second : roomAbove > roomBelow ? 'above' : 'below';
+    overlap = !fits(place);
+    const top =
+      place === 'above'
+        ? Math.max(safe.top, rect.top - GAP - h)
+        : Math.max(safe.top, Math.min(bottom + GAP, vp.h - safe.bottom - h));
+    const cardW = Math.min(420, vp.w - 24);
+    const ax = Math.max(28, Math.min(cardW - 28, rect.left + rect.width / 2 - (vp.w - cardW) / 2));
+    cardStyle = { '--ax': `${ax}px`, top: `${top}px` } as CSSProperties;
+  }
+
   return (
-    <div className="walk-wrap">
-      <div className="walk-backdrop" onClick={finish} />
-      <div className="walk-card" role="dialog" aria-modal="true" aria-labelledby="walk-title" ref={dialogRef}>
+    <div className={`walk-wrap ${rect ? 'spot' : 'plain'}`} ref={wrapRef}>
+      <div className="walk-block" aria-hidden="true" />
+      {rect && (
+        <div
+          className="walk-hole"
+          aria-hidden="true"
+          style={{ top: rect.top, left: rect.left, width: rect.width, height: rect.height }}
+        />
+      )}
+      <div className={`walk-card place-${place}${overlap ? ' overlap' : ''}`} style={cardStyle} role="dialog" aria-modal="true" aria-labelledby="walk-title" ref={dialogRef}>
+        {rect && <span className="walk-arrow" aria-hidden="true" />}
         <button className="walk-skip" onClick={finish}>
           Skip
         </button>

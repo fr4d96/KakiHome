@@ -335,7 +335,7 @@ export default function App({ titleMenu, budgetCoins = 0 }: { titleMenu?: TitleM
       </div>
 
       <header className="top">
-        <div className="brand">
+        <div className="brand" data-tour="title">
           <TitleMenu
             current="mizu"
             summaries={{ mizu: `${inUnit(total, s).toLocaleString()} / ${goalShown.toLocaleString()} ${unitLabel(goalShown, s)}`, budget: titleMenu?.budgetSummary }}
@@ -345,6 +345,7 @@ export default function App({ titleMenu, budgetCoins = 0 }: { titleMenu?: TitleM
         </div>
         <div className="top-actions">
           <button
+              data-tour="unit"
               className="icon-btn unit-btn"
               onClick={() => changeSettings({ unit: gulps ? 'ml' : 'gulps' })}
               aria-label={gulps ? 'Count in ml' : 'Count in sips'}
@@ -363,7 +364,7 @@ export default function App({ titleMenu, budgetCoins = 0 }: { titleMenu?: TitleM
           <button className="icon-btn bug-btn" onClick={() => setBugOpen(true)} aria-label="Report a bug" aria-haspopup="dialog">
             <span aria-hidden="true">🐞</span>
           </button>
-          <button className="icon-btn" onClick={() => setSheet(true)} aria-label="Settings">
+          <button className="icon-btn" onClick={() => setSheet(true)} aria-label="Settings" data-tour="settings">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
               <circle cx="12" cy="12" r="3" />
               <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
@@ -372,30 +373,30 @@ export default function App({ titleMenu, budgetCoins = 0 }: { titleMenu?: TitleM
         </div>
       </header>
 
-      <nav className="game-nav" aria-label="Game menu">
-        <button className="nav-btn" onClick={() => openPanel('quests')}>
+      <nav className="game-nav" data-tour="nav" aria-label="Game menu">
+        <button className="nav-btn" data-tour="quests" onClick={() => openPanel('quests')}>
           {newQuest && <span className="nav-dot" aria-label="new">!</span>}
           <span className="nav-ico">📜</span>
           <span className="nav-label">Quests</span>
           <span className="nav-badge">{questsDone}/{quests.length}</span>
         </button>
-        <button className="nav-btn" onClick={() => openPanel('map')}>
+        <button className="nav-btn" data-tour="map" onClick={() => openPanel('map')}>
           <span className="nav-ico">🗺️</span>
           <span className="nav-label">Map</span>
           <span className="nav-badge">⭐{stars}/21</span>
         </button>
-        <button className="nav-btn" onClick={() => openPanel('log')}>
+        <button className="nav-btn" data-tour="log" onClick={() => openPanel('log')}>
           <span className="nav-ico">💧</span>
           <span className="nav-label">Log</span>
           <span className="nav-badge">{entries.length} today</span>
         </button>
-        <button className="nav-btn" onClick={openAch}>
+        <button className="nav-btn" data-tour="badges" onClick={openAch}>
           {newBadge && <span className="nav-dot" aria-label="new">!</span>}
           <span className="nav-ico">🏅</span>
           <span className="nav-label">Badges</span>
           <span className="nav-badge">{unlockedCount}/{badges.length}</span>
         </button>
-        <button className="nav-btn" onClick={() => setShopOpen(true)} aria-label={`Shop, ${coins} coins`}>
+        <button className="nav-btn" data-tour="shop" onClick={() => setShopOpen(true)} aria-label={`Shop, ${coins} coins`}>
           <span className="nav-ico">🛍️</span>
           <span className="nav-label">Shop</span>
           <span className="nav-badge nav-coins" key={coins}><Coin small />{shortNum(coins)}</span>
@@ -407,7 +408,7 @@ export default function App({ titleMenu, budgetCoins = 0 }: { titleMenu?: TitleM
           <div className="bubble-say" key={`${mood}-${bump}`}>
             {entries.length === 1 && (mood === 'sleepy' || mood === 'meh') ? 'I’m alive!! Thank you for the water 💧' : revived && pct >= 1 ? REVIVED_LINE.replace('{name}', name) : lineFor(mood, bump, name)}
           </div>
-          <div className="orb-wrap" ref={orbRef}>
+          <div className="orb-wrap" ref={orbRef} data-tour="orb">
             <Orb pct={pct} mood={mood} pet={s.pet} bump={bump} splash={splash} wear={s.shop.wear} tank={s.shop.tank} />
             {nextAt !== null && (
               <button
@@ -445,6 +446,7 @@ export default function App({ titleMenu, budgetCoins = 0 }: { titleMenu?: TitleM
             ))}
           </div>
           <div
+            data-tour="xp"
             className="hud hud-top hud-under hud-tap"
             role="button"
             tabIndex={0}
@@ -492,7 +494,7 @@ export default function App({ titleMenu, budgetCoins = 0 }: { titleMenu?: TitleM
           </p>
         </section>
 
-        <section className="quick">
+        <section className="quick" data-tour="quick">
           {quick.map((q, i) => (
             <button
               key={i}
