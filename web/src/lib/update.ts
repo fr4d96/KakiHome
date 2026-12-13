@@ -16,6 +16,8 @@ const MIN_GAP_MS = 60_000; // coming back to the app checks again, at most once 
 
 export const currentBuild = __APP_BUILD__;
 export const currentVersion = __APP_VERSION__;
+/** "KakiHome 2.4.1 · build mxletsrl", for the foot of Settings: shows which build this phone is running. */
+export const buildLabel = `KakiHome ${currentVersion} · build ${currentBuild.split('+')[1] ?? currentBuild}`;
 
 export async function fetchRemoteVersion(): Promise<RemoteVersion | null> {
   try {

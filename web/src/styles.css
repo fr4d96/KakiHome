@@ -737,6 +737,7 @@ html, body { position: fixed; inset: 0; overflow: hidden; overscroll-behavior: n
 .row-btn:active { background: rgba(255, 255, 255, 0.08); }
 .row-danger { color: #ff9d92; }
 .set-foot { margin: 8px 6px 0; font-size: 0.8rem; line-height: 1.4; color: var(--muted); }
+.app-build, .b-build { margin: 18px 0 4px; text-align: center; font-size: 0.75rem; font-weight: 700; opacity: 0.6; font-variant-numeric: tabular-nums; }
 .set-card .cups-edit input { width: 58px; }
 .set-card .stepper { gap: 10px; }
 .set-card .stepper strong { min-width: 74px; text-align: center; }

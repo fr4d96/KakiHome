@@ -1,5 +1,6 @@
 import { PanelSheet } from '../../components/PanelSheet';
 import { MoreView } from './MoreView';
+import { buildLabel } from '../../lib/update';
 
 type MoreProps = Parameters<typeof MoreView>[0];
 
@@ -35,6 +36,7 @@ export function SettingsSheet({ open, onClose, ...p }: Props) {
           onImport={afterFile(p.onImport)}
           onImportQr={afterFile(p.onImportQr)}
         />
+        <p className="b-build">{buildLabel}</p>
       </section>
     </PanelSheet>
   );
