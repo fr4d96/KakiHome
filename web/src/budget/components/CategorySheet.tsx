@@ -1,4 +1,5 @@
 import { useMemo, type ReactElement } from 'react';
+import { noteLabel } from '../lib/fixed';
 import { PanelSheet } from '../../components/PanelSheet';
 import { dateLabel, monthName, relativeDate } from '../lib/dates';
 import { categoryDetail, detailGroup, type CategoryScope } from '../lib/plan';
@@ -44,7 +45,7 @@ export function CategorySheet({ open, onClose, category, scope, entries, month, 
           <span className="b-icon" style={{ background: k.bg, color: k.color }} aria-hidden="true">{k.icon}</span>
           <span className="b-row-main">
             <b>{e.description || displayCategory(e.category)}</b>
-            <small>{displayCategory(e.category)}{e.note ? ` · ${e.note}` : ''}</small>
+            <small>{displayCategory(e.category)}{e.note ? ` · ${noteLabel(e.note)}` : ''}</small>
           </span>
           <span className="b-row-end">
             <b className={`sensitive${e.amount < 0 ? ' refund' : ''}`}>{e.amount < 0 ? '+' : '−'} {rm(Math.abs(e.amount))}</b>

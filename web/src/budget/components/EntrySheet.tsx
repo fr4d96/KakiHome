@@ -5,7 +5,7 @@ import { precisionOf, validDate, type Precision } from '../lib/dates';
 import type { EntryInput } from '../lib/store';
 import type { Entry } from '../lib/types';
 import { round, MAX_AMOUNT } from '../lib/util';
-import { displayCategory, rm } from '../format';
+import { categoryStyle, displayCategory, rm } from '../format';
 import { deleteEntryMessage, entrySaveNote } from '../lib/more';
 
 type Props = {
@@ -15,7 +15,10 @@ type Props = {
   entry: Entry | null;
   /** Date offered for a new record (app.js `defaultDate`). */
   defaultDate: string;
+  /** Every category the picker offers, most used first (lib/categories.ts `pickableCategories`). */
   categories: string[];
+  /** A category name the user typed that is new: add it to the saved list. */
+  onSaveCategory: (name: string) => void;
   /** Fields to start a new record with (a QR code's "Log this order"). */
   prefill?: { category: string; description: string } | null;
   sample: boolean;
@@ -26,11 +29,8 @@ type Props = {
   onDelete: (entry: Entry) => void;
 };
 
-const QUICK = [
-  { cat: 'Grocery', icon: '🛒', label: 'Groceries' },
-  { cat: 'Food ordering', icon: '🍜', label: 'Food' },
-  { cat: 'Transport', icon: '🚗', label: 'Transport' },
-];
+/** Chips shown before "More...". */
+const TOP_CATEGORIES = 8;
 
 /** Move a date between "exact day", "month only" and "year only" (app.js `setDatePrecision`). */
 function convertDate(old: string, to: Precision): string {
@@ -41,7 +41,8 @@ function convertDate(old: string, to: Precision): string {
 }
 
 /** Add or edit one expense or refund, as a bottom sheet (KakiBudget's `entryDialog`). */
-export function EntrySheet({ open, onClose, entry, defaultDate, categories, prefill, sample, connected = false, onSave, onDelete }: Props) {
+export function EntrySheet({ open, onClose, entry, defaultDate, categories, onSaveCategory, prefill, sample, connected = false, onSave, onDelete }: Props) {
+  const catRow = useRef<HTMLDivElement>(null);
   const [type, setType] = useState<'expense' | 'refund'>('expense');
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState('Grocery');
@@ -51,6 +52,10 @@ export function EntrySheet({ open, onClose, entry, defaultDate, categories, pref
   const [date, setDate] = useState('');
   const [more, setMore] = useState(false);
   const [error, setError] = useState('');
+  const [allCats, setAllCats] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [newCat, setNewCat] = useState('');
+  const [catError, setCatError] = useState('');
   const [confirming, setConfirming] = useState(false);
   // Pressing Save twice (or Enter twice) must add one record, not two.
   const saved = useRef(false);
@@ -69,9 +74,33 @@ export function EntrySheet({ open, onClose, entry, defaultDate, categories, pref
     setDate(d);
     setMore(p !== 'day' || !!entry?.note);
     setError('');
+    setAllCats(false);
+    setAdding(false);
+    setNewCat('');
+    setCatError('');
     setConfirming(false);
     saved.current = false;
   }, [open, entry, defaultDate, prefill]);
+
+  const chosen = category.trim();
+  // The first few, always including the one picked; "More..." opens the rest.
+  const missing = !!chosen && !categories.some((c) => c.toLowerCase() === chosen.toLowerCase());
+  const top = categories.slice(0, TOP_CATEGORIES);
+  const shown = [...(missing ? [chosen] : []), ...(allCats ? categories : top)];
+  const hidden = categories.length - top.length;
+  const isOn = (c: string) => c.toLowerCase() === chosen.toLowerCase();
+
+  const saveNewCat = () => {
+    const name = newCat.trim();
+    if (!name) { setCatError('Type a name for the category.'); return; }
+    if (name.length > 100) { setCatError('Keep it under 100 characters.'); return; }
+    const existing = categories.find((c) => c.toLowerCase() === name.toLowerCase());
+    setCategory(existing ?? name);
+    if (!existing) onSaveCategory(name);
+    setAdding(false);
+    setNewCat('');
+    setCatError('');
+  };
 
   const editing = !!entry;
   const saveLabel = editing ? 'Save changes' : type === 'refund' ? 'Save refund' : 'Save expense';
@@ -104,6 +133,16 @@ export function EntrySheet({ open, onClose, entry, defaultDate, categories, pref
       <input id="b-date" type={precision === 'month' ? 'month' : 'date'} value={date} onChange={(e) => setDate(e.target.value)} />
     );
 
+  // In the one-row strip, keep the picked chip in view (e.g. editing an expense with a less-used category).
+  useEffect(() => {
+    if (!open || allCats) return;
+    const row = catRow.current; const on = row?.querySelector<HTMLElement>('button.on');
+    if (!row) return;
+    row.scrollLeft = 0;
+    if (!on) return;
+    const r = row.getBoundingClientRect(); const c = on.getBoundingClientRect();
+    if (c.left < r.left || c.right > r.right) row.scrollLeft += c.right > r.right ? c.right - r.right + 16 : c.left - r.left - 16;
+  }, [open, allCats, category]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <PanelSheet open={open} onClose={onClose} label={editing ? 'Edit expense' : 'Add an expense'}>
       {confirming && entry ? (
@@ -137,25 +176,36 @@ export function EntrySheet({ open, onClose, entry, defaultDate, categories, pref
             <input id="b-amount" type="number" step="0.01" min="0" max={MAX_AMOUNT} inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount in Malaysian Ringgit" />
           </div>
 
-          <div className="b-quick" aria-label="Quick categories">
-            {QUICK.map((q) => (
-              <button key={q.cat} type="button" className={category === q.cat ? 'on' : ''} aria-pressed={category === q.cat} onClick={() => setCategory(q.cat)}>
-                <span aria-hidden="true">{q.icon}</span>
-                {q.label}
-              </button>
-            ))}
-          </div>
-
           <label className="b-field" htmlFor="b-desc">What was it for?</label>
           <input id="b-desc" className="b-input" type="text" maxLength={300} placeholder="A coffee, the weekly shop, a little treat..." value={desc} onChange={(e) => setDesc(e.target.value)} />
 
-          <label className="b-field" htmlFor="b-cat">Category</label>
-          <input id="b-cat" className="b-input" list="b-categories" maxLength={100} placeholder="Choose or type a new one" value={category} onChange={(e) => setCategory(e.target.value)} />
-          <datalist id="b-categories">
-            {categories.map((c) => (
-              <option key={c} value={c}>{displayCategory(c)}</option>
+          <p className="b-field" id="b-cat-label">Category</p>
+          <div className={'b-cats' + (allCats ? '' : ' strip')} role="group" aria-labelledby="b-cat-label" ref={catRow}>
+            {shown.map((c) => (
+              <button key={c} type="button" className={isOn(c) ? 'on' : ''} aria-pressed={isOn(c)} onClick={() => setCategory(c)}>
+                <span aria-hidden="true">{categoryStyle(c).icon}</span>
+                {displayCategory(c)}
+              </button>
             ))}
-          </datalist>
+            {!allCats && hidden > 0 && (
+              <button type="button" className="b-cat-more" aria-expanded={false} onClick={() => setAllCats(true)}>More…</button>
+            )}
+            {allCats && hidden > 0 && (
+              <button type="button" className="b-cat-more" aria-expanded={true} onClick={() => setAllCats(false)}>Fewer</button>
+            )}
+            <button type="button" className="b-cat-add" aria-expanded={adding} onClick={() => { setAdding((a) => !a); setCatError(''); }}>＋ New category</button>
+          </div>
+          {adding && (
+            <div className="b-cat-new">
+              <input
+                className="b-input" type="text" maxLength={100} placeholder="Name of the new category" aria-label="New category name" autoFocus
+                value={newCat} onChange={(e) => setNewCat(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); saveNewCat(); } }}
+              />
+              <button type="button" className="b-btn" onClick={saveNewCat}>Save</button>
+            </div>
+          )}
+          {catError && <p className="b-error" role="alert">{catError}</p>}
 
           <label className="b-field" htmlFor="b-date">Date</label>
           <div className="b-input b-date">{dateInput}</div>

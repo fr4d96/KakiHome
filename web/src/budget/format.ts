@@ -32,9 +32,23 @@ const PALETTE: CategoryStyle[] = [
   { icon: '🧩', color: '#9a9c8a', bg: '#f1f2eb', bar: '#c5c9b9' },
 ];
 
-/** Same keyword rules as app.js `categoryStyle`. */
+/** Styles for the extra picker categories (kept out of PALETTE: qrTone indexes into it). */
+const EXTRA_STYLES: [RegExp, CategoryStyle][] = [
+  [/insur/, { icon: '🛡️', color: '#7b8fa8', bg: '#eaeff5', bar: '#a8b9cc' }],
+  [/loan|mortgage|instal/, { icon: '🏦', color: '#9a8a6a', bg: '#f3eee2', bar: '#c9bb9a' }],
+  [/shopping|clothes|fashion/, { icon: '🛍️', color: '#b0809a', bg: '#f6eaf1', bar: '#d3b0c4' }],
+  [/entertain|movie|cinema|game/, { icon: '🎬', color: '#9a86b4', bg: '#f0ebf6', bar: '#c3b4d6' }],
+  [/personal care|beauty|salon|skincare/, { icon: '🧴', color: '#b08aa0', bg: '#f6ecf2', bar: '#d3b6c6' }],
+  [/educat|school|tuition|course/, { icon: '📚', color: '#7d93b5', bg: '#eaeff7', bar: '#aabbd4' }],
+  [/gift|donat/, { icon: '🎁', color: '#c07f7f', bg: '#fbeaea', bar: '#e3b5b5' }],
+  [/\bpets?\b|\bdog\b|\bcat\b|vet\b/, { icon: '🐾', color: '#a58d6a', bg: '#f5eee2', bar: '#d0bd9d' }],
+  [/travel|flight|hotel|holiday|trip/, { icon: '✈️', color: '#6f9bb0', bg: '#e6f2f7', bar: '#a0c4d4' }],
+];
+
+/** Same keyword rules as app.js `categoryStyle`, plus a few more for the extra categories. */
 export function categoryStyle(name: string): CategoryStyle {
   const key = name.toLowerCase();
+  for (const [re, style] of EXTRA_STYLES) if (re.test(key)) return style;
   if (/grocer|pasar|market/.test(key)) return PALETTE[0];
   if (/house|rent|home|家用/.test(key)) return PALETTE[1];
   if (/food|dining|coffee|restaurant/.test(key)) return PALETTE[2];

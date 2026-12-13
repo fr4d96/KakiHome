@@ -13,6 +13,16 @@ export type Entry = {
 /** Funds received (all-time, not tied to a month). */
 export type Fund = { id: string; description: string; amount: number };
 
+/** A bill paid every month. `dueDay` is 1-31, or null when there is no fixed day. Paid status lives in entries (see fixed.ts). */
+export type FixedCost = {
+  id: string; name: string;
+  /** The monthly amount. When `varies`, only the usual amount (an estimate; 0 = not known). */
+  amount: number;
+  category: string; dueDay: number | null;
+  /** The bill changes every month (e.g. electricity): its amount is asked for when it is ticked off. */
+  varies?: boolean;
+};
+
 /** What `house-spending-tracker.v1` holds. */
 export type BudgetRecords = { entries: Entry[]; funds: Fund[] };
 
@@ -26,6 +36,10 @@ export type Prefs = {
   hideAmounts: boolean;
   /** true = animations off. */
   reduceMotion: boolean;
+  /** Monthly fixed costs (Internet, Astro...). */
+  fixedCosts?: FixedCost[];
+  /** Categories the user added for the picker (names only; past expenses keep theirs). */
+  savedCategories?: string[];
 } & Record<string, unknown>;
 
 /** A payment QR code image (`kakibudget.qr.v1`). `image` is a data: URL. */
@@ -36,6 +50,11 @@ export type BudgetData = BudgetRecords;
 export const DEFAULT_CATEGORIES = [
   'Electricity', 'Water', 'Internet (Unifi)', 'Astro', 'Coway', 'Phone (Hotlink)', 'Grocery',
   'Food ordering', '家用', 'Supplements', 'Medical', 'Transport', 'Other',
+];
+
+/** More categories offered in the picker. Kept apart from DEFAULT_CATEGORIES, which is shared with the old KakiBudget. */
+export const EXTRA_CATEGORIES = [
+  'Rent', 'Insurance', 'Loan', 'Car', 'Shopping', 'Entertainment', 'Subscriptions', 'Personal care', 'Education', 'Gifts', 'Pets', 'Travel',
 ];
 
 export const STORAGE_KEY = 'house-spending-tracker.v1';

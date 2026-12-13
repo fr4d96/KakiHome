@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { noteLabel } from '../lib/fixed';
 import { dateLabel, relativeDate } from '../lib/dates';
 import type { Entry } from '../lib/types';
 import { categoryStyle, displayCategory, rm } from '../format';
@@ -28,7 +29,7 @@ export function entryRows(list: Entry[], grouped: boolean, now: Date, onEdit: (i
           <span className="b-icon" style={{ background: c.bg, color: c.color }} aria-hidden="true">{c.icon}</span>
           <span className="b-row-main">
             <b>{e.description || displayCategory(e.category)}</b>
-            <small>{displayCategory(e.category)}{e.note ? ` · ${e.note}` : ''}</small>
+            <small>{displayCategory(e.category)}{e.note ? ` · ${noteLabel(e.note)}` : ''}</small>
           </span>
           <span className="b-row-end">
             <b className={`sensitive${e.amount < 0 ? ' refund' : ''}`}>{e.amount < 0 ? '+' : '−'} {rm(Math.abs(e.amount))}</b>

@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { monthName } from '../lib/dates';
 import { budgetFor, budgetProgress, categoryTotals, fundsTotal, monthEntries, sum } from '../lib/totals';
 import type { Entry, Fund, Prefs } from '../lib/types';
@@ -15,6 +15,7 @@ type Props = {
   /** Funds are saved with the spending data; they are locked while that data needs attention. */
   locked: boolean;
   onMonth: (key: string) => void;
+  onCalendar: () => void;
   onLimit: () => void;
   onCategory: (key: string) => void;
   onAddFund: () => void;
@@ -23,18 +24,31 @@ type Props = {
 };
 
 /** KakiBudget's Plan: the monthly limit, the month by category, and funds received (all time). */
-export function PlanView({ entries, funds, prefs, month, currentMonth, locked, onMonth, onLimit, onCategory, onAddFund, onEditFund, onDeleteFund }: Props) {
+export function PlanView({ entries, funds, prefs, month, currentMonth, locked, onMonth, onCalendar, onLimit, onCategory, onAddFund, onEditFund, onDeleteFund }: Props) {
   const list = monthEntries(entries, month);
   const total = sum(list);
   const progress = budgetProgress(total, budgetFor(prefs, month));
   const groups = categoryTotals(list);
   const pct = progress ? progress.pct : 0;
+  const [tab, setTab] = useState<'plan' | 'categories' | 'funds'>('plan');
+  const tabs = [
+    { id: 'plan', label: '🎯 Plan' },
+    { id: 'categories', label: '📊 Categories' },
+    { id: 'funds', label: '💰 Funds' },
+  ] as const;
 
   return (
     <div className="b-plan">
-      <MonthBar month={month} currentMonth={currentMonth} onMonth={onMonth} />
+      <MonthBar month={month} currentMonth={currentMonth} onMonth={onMonth} onCalendar={onCalendar} />
 
-      <section className="b-card b-plancard">
+      <div className="b-seg b-tabs" role="tablist" aria-label="Plan">
+        {tabs.map((t) => (
+          <button key={t.id} role="tab" id={`b-ptab-${t.id}`} aria-controls={`b-ppanel-${t.id}`} aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)}>{t.label}</button>
+        ))}
+      </div>
+
+      {tab === 'plan' && (
+      <section className="b-card b-plancard" role="tabpanel" id="b-ppanel-plan" aria-labelledby="b-ptab-plan">
         {progress ? (
           <>
             <p className="b-eyebrow">{monthName(month, true).toUpperCase()} · YOUR PLAN</p>
@@ -69,8 +83,10 @@ export function PlanView({ entries, funds, prefs, month, currentMonth, locked, o
           </>
         )}
       </section>
+      )}
 
-      <section className="b-card">
+      {tab === 'categories' && (
+      <section className="b-card" role="tabpanel" id="b-ppanel-categories" aria-labelledby="b-ptab-categories">
         <div className="b-head">
           <div>
             <h2>The full picture</h2>
@@ -79,8 +95,10 @@ export function PlanView({ entries, funds, prefs, month, currentMonth, locked, o
         </div>
         <CategoryList groups={groups} bars onOpen={onCategory} />
       </section>
+      )}
 
-      <section className="b-card">
+      {tab === 'funds' && (
+      <section className="b-card" role="tabpanel" id="b-ppanel-funds" aria-labelledby="b-ptab-funds">
         <div className="b-head">
           <div>
             <h2>A little coming in</h2>
@@ -111,6 +129,7 @@ export function PlanView({ entries, funds, prefs, month, currentMonth, locked, o
         )}
         <p className="b-foot">Funds are tracked separately and do not change your monthly spending limit.</p>
       </section>
+      )}
     </div>
   );
 }

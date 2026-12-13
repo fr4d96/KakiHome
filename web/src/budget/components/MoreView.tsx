@@ -9,6 +9,7 @@ type Props = {
   qrCount: number;
   onPay: () => void;
   onPlan: () => void;
+  onCategories: () => void;
   /** Animations are running (neither the device nor the app asks for less). */
   motionOn: boolean;
   motionLabel: string;
@@ -45,7 +46,7 @@ const BLUE = ['#e4f4ff', '#1d6fa5'] as const;
 const SUN = ['#fff4d6', '#8a5a00'] as const;
 const PINK = ['#fde8ee', '#b03a5b'] as const;
 
-/** KakiBudget's More page: the same rows as app.js, minus the accent colour and test notifications. */
+/** KakiBudget's settings list (shown in the Settings sheet): the same rows as app.js, minus the accent colour and test notifications. */
 export function MoreView(p: Props) {
   const backup = useRef<HTMLInputElement>(null);
   const qrFile = useRef<HTMLInputElement>(null);
@@ -62,6 +63,7 @@ export function MoreView(p: Props) {
           <Row icon="📊" bg={GREEN[0]} color={GREEN[1]} title="Spending insights" sub="Yearly totals, averages & all-time trends" onClick={p.onInsights} />
           <Row icon="▦" bg={PINK[0]} color={PINK[1]} title="Payment QR codes" sub={qrSettingLabel(p.qrCount)} onClick={p.onPay} />
           <Row icon="🎯" bg={SUN[0]} color={SUN[1]} title="Set a monthly plan" sub="A spending limit that feels right for you" onClick={p.onPlan} />
+          <Row icon="🏷️" bg={BLUE[0]} color={BLUE[1]} title="Categories" sub="Add or remove the categories you can pick" onClick={p.onCategories} />
           <Row
             icon="✨" bg={SUN[0]} color={SUN[1]} title="App animations" sub={p.motionLabel} onClick={p.onMotion} pressed={p.motionOn} disabled={p.motionLocked}
             end={<span className={`b-switch${p.motionOn ? ' on' : ''}`} aria-hidden="true"><i /></span>}

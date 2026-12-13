@@ -19,7 +19,7 @@ type Props = {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** KakiBudget's Insights (reached from More): all-time and yearly totals, a year-by-year table and the all-time category mix. */
+/** KakiBudget's Insights (opened from Settings): all-time and yearly totals, a year-by-year table and the all-time category mix. */
 export function InsightsView({ entries, month, now, hideAmounts, onMonth, onBack, onCategory }: Props) {
   const s = useMemo(() => insights(entries, month, now), [entries, month, now]);
   const years = useMemo(() => yearTotals(entries).map(yearRow), [entries]);
@@ -27,7 +27,7 @@ export function InsightsView({ entries, month, now, hideAmounts, onMonth, onBack
 
   return (
     <div className="b-insights">
-      <p className="b-back"><button className="b-link" onClick={onBack}>‹ Back to More</button></p>
+      <p className="b-back"><button className="b-link" onClick={onBack}>‹ Back to Home</button></p>
       <header className="b-pagehead">
         <p>TAKE A STEP BACK</p>
         <h2>See the bigger picture.</h2>

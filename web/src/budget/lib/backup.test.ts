@@ -119,3 +119,46 @@ describe('sample data', () => {
     expect(monthTotal(d.entries, '2026-11')).toBe(3471.83);
   });
 });
+
+describe('fixed costs in backups', () => {
+  const fx = { id: 'x', name: ' Internet ', amount: 129, category: 'Internet (Unifi)', dueDay: 5 };
+  it('cleanPrefs drops bad items', () => {
+    const p = cleanPrefs({ fixedCosts: [fx, { ...fx, id: 'y', amount: 0 }, { ...fx, id: 'z', name: '  ' }, { ...fx, id: 'w', amount: NaN }, null, { ...fx, id: 'v', dueDay: 40 }] });
+    expect(p.fixedCosts).toEqual([{ ...fx, name: 'Internet' }, { ...fx, id: 'v', name: 'Internet', dueDay: null }]);
+    expect(cleanPrefs({ fixedCosts: 'nope' }).fixedCosts).toBeUndefined();
+  });
+  it('round trips through a backup', () => {
+    const withFixed = { ...prefs, fixedCosts: [{ ...fx, name: 'Internet' }] };
+    const p = parseBackup(backupText(buildBackup({ entries, funds }, withFixed, qr)));
+    expect(prefsAfterImport(emptyPrefs(), p.preferences).fixedCosts).toEqual([{ ...fx, name: 'Internet' }]);
+    expect(buildBackup({ entries, funds }, prefs, qr).preferences).not.toHaveProperty('fixedCosts');
+  });
+  it('keeps bills that vary, with or without a usual amount', () => {
+    const p = cleanPrefs({ fixedCosts: [{ ...fx, id: 'a', amount: 0, varies: true }, { ...fx, id: 'b', amount: undefined, varies: true }, { ...fx, id: 'c', amount: -1, varies: true }, { ...fx, id: 'd', varies: 'yes' }] });
+    expect(p.fixedCosts?.map((f) => [f.id, f.amount, f.varies])).toEqual([['a', 0, true], ['b', 0, true], ['d', 129, undefined]]);
+  });
+  it('keeps the current list when the backup has none', () => {
+    const cur = { ...emptyPrefs(), fixedCosts: [{ ...fx, name: 'Internet' }] };
+    expect(prefsAfterImport(cur, { defaultBudget: 10, budgets: {} }).fixedCosts).toHaveLength(1);
+  });
+});
+
+describe('saved categories in backups', () => {
+  it('cleans the list', () => {
+    const p = cleanPrefs({ savedCategories: [' Gym ', 'gym', '', 3, null, 'x'.repeat(101), 'Spa'] });
+    expect(p.savedCategories).toEqual(['Gym', 'Spa']);
+    expect(cleanPrefs({ savedCategories: Array.from({ length: 300 }, (_, i) => 'c' + i) }).savedCategories).toHaveLength(200);
+    expect(cleanPrefs({ savedCategories: 'nope' }).savedCategories).toBeUndefined();
+  });
+  it('round trips through a backup and is left out when empty', () => {
+    const withCats = { ...prefs, savedCategories: ['Gym'] };
+    const p = parseBackup(backupText(buildBackup({ entries, funds }, withCats, qr)));
+    expect(prefsAfterImport(emptyPrefs(), p.preferences).savedCategories).toEqual(['Gym']);
+    expect(buildBackup({ entries, funds }, prefs, qr).preferences).not.toHaveProperty('savedCategories');
+    expect(buildBackup({ entries, funds }, { ...prefs, savedCategories: [] }, qr).preferences).not.toHaveProperty('savedCategories');
+  });
+  it('keeps the current list when the backup has none', () => {
+    const cur = { ...emptyPrefs(), savedCategories: ['Gym'] };
+    expect(prefsAfterImport(cur, { defaultBudget: 10, budgets: {} }).savedCategories).toEqual(['Gym']);
+  });
+});

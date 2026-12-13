@@ -19,6 +19,10 @@ type Props = {
   onSeeAll: () => void;
   /** Open the monthly limit sheet (set or change). */
   onPlan: () => void;
+  /** Tap the month name: open the calendar. */
+  onCalendar: () => void;
+  /** Hide or show the amounts on screen (the eye beside the total). */
+  onToggleHide: () => void;
   /** Game layer (see lib/game.ts). Quests live behind the Quests button in the page row. */
   game: {
     /** Last month, when its report is waiting to be opened. */
@@ -31,7 +35,7 @@ const PAGE = 40;
 const Amt = ({ children }: { children: ReactNode }) => <span className="sensitive">{children}</span>;
 
 /** KakiBudget's Home: a compact month summary, then the month's expenses by day. */
-export function HomeView({ entries, prefs, month, now, onMonth, onEdit, onAdd, onSeeAll, onPlan, game }: Props) {
+export function HomeView({ entries, prefs, month, now, onMonth, onEdit, onAdd, onSeeAll, onPlan, game, onCalendar, onToggleHide }: Props) {
   const [limit, setLimit] = useState(PAGE);
   useEffect(() => { setLimit(PAGE); }, [month]);
   const currentMonth = monthKeyOf(now);
@@ -54,7 +58,7 @@ export function HomeView({ entries, prefs, month, now, onMonth, onEdit, onAdd, o
           <span aria-hidden="true">‹</span>
         </button>
         <div className="b-month-label">
-          <b>{monthLabel}</b>
+          <button className="b-month-btn" onClick={onCalendar} aria-label={`${monthLabel}, open calendar`}><b>{monthLabel}</b><span aria-hidden="true">📅</span></button>
           {month !== currentMonth && <button className="b-link" onClick={() => onMonth(currentMonth)}>Back to this month</button>}
         </div>
         <button className="icon-btn b-mini" aria-label="Next month" disabled={month === '9999-12'} onClick={() => onMonth(shiftMonth(month, 1))}>
@@ -68,6 +72,13 @@ export function HomeView({ entries, prefs, month, now, onMonth, onEdit, onAdd, o
         {run && <RunRow run={run} line={moodLine(run, rm)} />}
         <div className="b-mini-top">
           <p className="b-money sensitive"><span className="b-cur">RM</span>{money(total)}</p>
+          <button className="icon-btn b-hide" onClick={onToggleHide} aria-pressed={prefs.hideAmounts} aria-label={prefs.hideAmounts ? 'Show amounts on screen' : 'Hide amounts on screen'}>
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+              <circle cx="12" cy="12" r="3" />
+              {prefs.hideAmounts && <path d="M4 4l16 16" />}
+            </svg>
+          </button>
           {cmp.deltaPct !== null && (
             <span className={`b-badge${cmp.deltaPct <= 0 ? '' : ' up'}`} title={cmp.label}>
               {cmp.deltaPct <= 0 ? '↓' : '↑'} <Amt>{money(Math.abs(cmp.deltaPct)).replace(/\.00$/, '')}%</Amt>

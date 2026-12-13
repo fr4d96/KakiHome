@@ -8,11 +8,20 @@ import { ActivityView } from './components/ActivityView';
 import { HomeView } from './components/HomeView';
 import { PlanView } from './components/PlanView';
 import { InsightsView } from './components/InsightsView';
-import { MoreView } from './components/MoreView';
+import { SettingsSheet } from './components/SettingsSheet';
+import { CategoriesSheet } from './components/CategoriesSheet';
+import { addSavedCategory, isNewCategory, pickableCategories, removeSavedCategory } from './lib/categories';
 import { PaySheet, QrFormSheet, QrViewSheet } from './components/QrSheets';
 import { saveQrImage, saveTextFile } from './files';
 import { LimitSheet } from './components/LimitSheet';
 import { FundSheet } from './components/FundSheet';
+import { FixedCostSheet, type FixedCostInput } from './components/FixedCostSheet';
+import { FixedPaySheet } from './components/FixedPaySheet';
+import { FixedCostsCard } from './components/FixedCostsCard';
+import { CalendarSheet } from './components/CalendarSheet';
+import { DayExpensesSheet } from './components/DayExpensesSheet';
+import { entryForFixed, expectedAmount, fixedStatus, lastPaid, paidEntry } from './lib/fixed';
+import { round, uid } from './lib/util';
 import { CategorySheet } from './components/CategorySheet';
 import { ConfirmSheet, type Confirm } from './components/ConfirmSheet';
 import { SyncSheet } from './components/SyncSheet';
@@ -33,16 +42,16 @@ import { MAX_QR_FILE_BYTES, qrImportNote, qrWhere } from './lib/qr';
 import { dayKeyOf, daysInMonth, monthKeyOf, monthName, monthOf } from './lib/dates';
 import { defaultFilters, type ActivityFilters } from './lib/activity';
 import { SAVE_FAILED, actions, budgetReducer, type BudgetAction, initialState, tryWriteRecords, useBudgetStore, type EntryInput, type FundInput } from './lib/store';
-import { budgetFor, categoryOptions, monthTotal } from './lib/totals';
-import { DEFAULT_CATEGORIES, QR_KEY, STORAGE_KEY, type Entry, type Fund, type QrCode } from './lib/types';
+import { budgetFor, monthTotal } from './lib/totals';
+import { QR_KEY, STORAGE_KEY, type Entry, type FixedCost, type Fund, type QrCode } from './lib/types';
 
-type Page = 'home' | 'activity' | 'plan' | 'more';
+/** 'insights' is opened from Settings and is not in the page row. */
+type Page = 'home' | 'activity' | 'plan' | 'insights';
 
-const PAGES: { id: Page; icon: string; label: string }[] = [
+const PAGES: { id: Exclude<Page, 'insights'>; icon: string; label: string }[] = [
   { id: 'home', icon: '🏠', label: 'Home' },
   { id: 'activity', icon: '🧾', label: 'Activity' },
   { id: 'plan', icon: '🎯', label: 'Plan' },
-  { id: 'more', icon: '⚙️', label: 'More' },
 ];
 
 /** The sample shows only while nothing has ever been saved here (app.js: no stored data, not started). */
@@ -95,10 +104,15 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
   const [filters, setFilters] = useState<ActivityFilters>(defaultFilters);
   const [sheet, setSheet] = useState(false);
   const [editing, setEditing] = useState<Entry | null>(null);
-  const [more, setMore] = useState<'list' | 'insights'>('list');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [catsOpen, setCatsOpen] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
   const [fundOpen, setFundOpen] = useState(false);
   const [fundEditing, setFundEditing] = useState<Fund | null>(null);
+  const [fixedOpen, setFixedOpen] = useState(false);
+  const [fixedEditing, setFixedEditing] = useState<FixedCost | null>(null);
+  const [fixedPaying, setFixedPaying] = useState<FixedCost | null>(null);
+  const [fixedPayOpen, setFixedPayOpen] = useState(false);
   const [cat, setCat] = useState<{ key: string; scope: CategoryScope }>({ key: '', scope: 'month' });
   const [catOpen, setCatOpen] = useState(false);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
@@ -108,6 +122,11 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
   const [bugOpen, setBugOpen] = useState(false);
   const [qrId, setQrId] = useState<string | null>(null);
   const [prefill, setPrefill] = useState<{ category: string; description: string } | null>(null);
+  /** A day picked in the calendar for a new expense (overrides defaultDate once). */
+  const [addDate, setAddDate] = useState<string | null>(null);
+  const [calOpen, setCalOpen] = useState(false);
+  const [dayOpen, setDayOpen] = useState(false);
+  const [dayKey, setDayKey] = useState<string | null>(null);
   const [systemReduced, setSystemReduced] = useState(() => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [toast, setToast] = useState<Toast | null>(null);
   const [gameOpen, setGameOpen] = useState(false);
@@ -129,7 +148,11 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
   const suffix = sample ? ' Sample only; your real data is untouched.' : '';
   const defaultDate = month === currentMonth ? dayKeyOf(now) : month + '-01';
 
-  const openAdd = () => { setEditing(null); setPrefill(null); setSheet(true); };
+  const openAdd = () => { setEditing(null); setPrefill(null); setAddDate(null); setSheet(true); };
+  const openAddOn = (day: string) => { setCalOpen(false); setDayOpen(false); setEditing(null); setPrefill(null); setAddDate(day); setSheet(true); };
+  const openCalendar = () => setCalOpen(true);
+  const openDay = (day: string) => { setDayKey(day); setDayOpen(true); };
+  const dayEdit = (id: string) => { setDayOpen(false); setCalOpen(false); openEdit(id); };
   const openEdit = (id: string) => {
     const e = entries.find((x) => x.id === id);
     if (!e) return;
@@ -141,10 +164,20 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
   // Real data is written first: if the browser refuses, nothing changes and the form shows why (app.js `commit`).
   const refuses = (action: BudgetAction): boolean => !sample && !tryWriteRecords(budgetReducer(store.state, action).data);
 
+  // ---- Picker categories: the saved list lives in prefs (lib/categories.ts); a new name typed on an expense joins it ----
+  const savedCategories = active.prefs.savedCategories ?? [];
+  const pickable = useMemo(() => pickableCategories(entries, active.prefs), [entries, active.prefs]);
+  const saveCategory = (name: string) => {
+    const next = addSavedCategory(savedCategories, name);
+    if (next !== savedCategories) dispatch(actions.setPrefs({ savedCategories: next }));
+  };
+  const removeCategory = (name: string) => dispatch(actions.setPrefs({ savedCategories: removeSavedCategory(savedCategories, name) }));
+
   const save = (input: EntryInput, wasEdit: boolean): string | void => {
     const action = actions.putEntry(input);
     if (refuses(action)) return SAVE_FAILED;
     dispatch(action);
+    if (isNewCategory(entries, active.prefs, input.category)) saveCategory(input.category);
     const e = action.type === 'entry/put' ? action.entry : null;
     const m = e ? monthOf(e) : null;
     if (m) setMonth(m);
@@ -250,6 +283,53 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
     setConfirmOpen(true);
   };
 
+  // ---- Fixed costs: the list lives in prefs; "paid" is an ordinary entry tagged [fixed:<id>] (lib/fixed.ts) ----
+  const fixedCosts = active.prefs.fixedCosts ?? [];
+  const openFixed = (item: FixedCost | null) => { setFixedEditing(item); setFixedOpen(true); };
+  const saveFixed = (input: FixedCostInput, wasEdit: boolean) => {
+    const item: FixedCost = { id: input.id || uid(), name: input.name, amount: round(input.amount), category: input.category, dueDay: input.dueDay, ...(input.varies ? { varies: true } : {}) };
+    const next = wasEdit ? fixedCosts.map((f) => (f.id === item.id ? item : f)) : [...fixedCosts, item];
+    const action = actions.setPrefs({ fixedCosts: next });
+    dispatch(action);
+    setFixedOpen(false);
+    notify(wasEdit ? 'Changes saved' : 'Fixed cost added', 'One less thing to remember.' + suffix);
+  };
+  const deleteFixed = (item: FixedCost) => {
+    const before = fixedCosts;
+    dispatch(actions.setPrefs({ fixedCosts: before.filter((f) => f.id !== item.id) }));
+    setFixedOpen(false);
+    const wasSample = sample;
+    notify('Fixed cost removed.' + (sample ? ' · sample only' : ''), 'Past payments are kept.', () => {
+      if (wasSample !== sampleRef.current) return;
+      dispatch(actions.setPrefs({ fixedCosts: before }));
+      notify('Fixed cost restored.');
+    });
+  };
+  const toggleFixed = (item: FixedCost) => {
+    const paid = paidEntry(item, entries, month);
+    if (paid) {
+      const wasSample = sample;
+      dispatch(actions.delEntry(paid.id));
+      notify(`${item.name} marked unpaid.` + (sample ? ' · sample only' : ''), undefined, () => {
+        if (wasSample !== sampleRef.current) return;
+        dispatch(actions.putEntry(paid));
+        notify('Payment restored.');
+      });
+      return;
+    }
+    if (item.varies) { setFixedPaying(item); setFixedPayOpen(true); return; }
+    payFixed(item, item.amount);
+  };
+  /** Adds this month's payment of a fixed cost; returns an error to show in the pay sheet, if refused. */
+  const payFixed = (item: FixedCost, amount: number): string | void => {
+    if (paidEntry(item, entries, month)) { setFixedPayOpen(false); return; }
+    const action = actions.putEntry(entryForFixed(item, month, now, amount));
+    if (refuses(action)) { notify(SAVE_FAILED); return SAVE_FAILED; }
+    dispatch(action);
+    setFixedPayOpen(false);
+    notify('Marked as paid', `${item.name} is in your expenses.` + suffix);
+  };
+
   const openCategory = (key: string, scope: CategoryScope) => { setCat({ key, scope }); setCatOpen(true); };
   const categoryEdit = (id: string) => { setCatOpen(false); openEdit(id); };
   const categoryActivity = () => {
@@ -257,8 +337,6 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
     setCatOpen(false);
     setPage('activity');
   };
-
-  const goPage = (p: Page) => { setPage(p); if (p === 'more') setMore('list'); };
 
   const askConfirm = (c: Confirm) => {
     setConfirm({ ...c, onAccept: () => { setConfirmOpen(false); c.onAccept(); } });
@@ -474,17 +552,8 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
               <path d="M14 14h3v3h-3zM21 14v.01M14 21h.01M17 21h4v-4" />
             </svg>
           </button>
-          <button
-            className="icon-btn"
-            onClick={() => store.dispatch(actions.setPrefs({ hideAmounts: !hideAmounts }))}
-            aria-pressed={hideAmounts}
-            aria-label={hideAmounts ? 'Show amounts on screen' : 'Hide amounts on screen'}
-          >
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
-              <circle cx="12" cy="12" r="3" />
-              {hideAmounts && <path d="M4 4l16 16" />}
-            </svg>
+          <button className="icon-btn bug-btn" onClick={() => setSettingsOpen(true)} aria-label="Settings" aria-haspopup="dialog">
+            <span aria-hidden="true">⚙️</span>
           </button>
           <button className="icon-btn bug-btn" onClick={() => setBugOpen(true)} aria-label="Report a bug" aria-haspopup="dialog">
             <span aria-hidden="true">🐞</span>
@@ -493,19 +562,17 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
       </header>
 
       <nav className="game-nav budget-nav" aria-label="KakiBudget pages">
-        {PAGES.map((p) => [
-          p.id === 'more' && (
-            <button key="quests" className="nav-btn" onClick={() => setQuestsOpen(true)} aria-haspopup="dialog" aria-label={`Quests, ${questsDone} of ${questList.length} done`}>
-              <span className="nav-ico" aria-hidden="true">📜</span>
-              <span className="nav-label">Quests</span>
-              <span className="nav-badge" aria-hidden="true">{questsDone}/{questList.length}</span>
-            </button>
-          ),
-          <button key={p.id} className={`nav-btn${page === p.id ? ' on' : ''}`} aria-current={page === p.id ? 'page' : undefined} onClick={() => goPage(p.id)}>
+        {PAGES.map((p) => (
+          <button key={p.id} className={`nav-btn${page === p.id ? ' on' : ''}`} aria-current={page === p.id ? 'page' : undefined} onClick={() => setPage(p.id)}>
             <span className="nav-ico" aria-hidden="true">{p.icon}</span>
             <span className="nav-label">{p.label}</span>
-          </button>,
-        ])}
+          </button>
+        ))}
+        <button className="nav-btn" onClick={() => setQuestsOpen(true)} aria-haspopup="dialog" aria-label={`Quests, ${questsDone} of ${questList.length} done`}>
+          <span className="nav-ico" aria-hidden="true">📜</span>
+          <span className="nav-label">Quests</span>
+          <span className="nav-badge" aria-hidden="true">{questsDone}/{questList.length}</span>
+        </button>
       </nav>
 
       <main className="budget-main">
@@ -524,12 +591,16 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
         </button>}
         {page === 'home' ? (
           <HomeView
-            entries={entries} prefs={{ ...active.prefs, hideAmounts }} month={month} now={now} onMonth={setMonth} onEdit={openEdit} onAdd={openAdd}
+            entries={entries} prefs={{ ...active.prefs, hideAmounts }} month={month} now={now} onMonth={setMonth} onEdit={openEdit} onAdd={openAdd} onCalendar={openCalendar}
             onSeeAll={() => setPage('activity')} onPlan={() => setLimitOpen(true)}
+            onToggleHide={() => store.dispatch(actions.setPrefs({ hideAmounts: !hideAmounts }))}
             game={{ report, onOpen: openGame }}
           />
         ) : page === 'activity' ? (
-          <ActivityView entries={entries} month={month} now={now} currentMonth={currentMonth} filters={filters} onFilters={setFilters} onMonth={setMonth} onEdit={openEdit} onAdd={openAdd} />
+          <ActivityView entries={entries} month={month} now={now} currentMonth={currentMonth} filters={filters} onFilters={setFilters} onMonth={setMonth} onEdit={openEdit} onAdd={openAdd} onCalendar={openCalendar}
+            fixed={<FixedCostsCard fixedCosts={fixedCosts} entries={entries} month={month} now={now} locked={locked} onAdd={() => openFixed(null)} onEdit={openFixed} onToggle={toggleFixed} />}
+            fixedLeft={(() => { const s = fixedStatus(fixedCosts, entries, month); return s.total - s.paid; })()}
+          />
         ) : page === 'plan' ? (
           <PlanView
             entries={entries}
@@ -539,24 +610,15 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
             currentMonth={currentMonth}
             locked={locked}
             onMonth={setMonth}
+            onCalendar={openCalendar}
             onLimit={() => setLimitOpen(true)}
             onCategory={(k) => openCategory(k, 'month')}
             onAddFund={() => openFund(null)}
             onEditFund={openFund}
             onDeleteFund={askDeleteFund}
           />
-        ) : more === 'insights' ? (
-          <InsightsView entries={entries} month={month} now={now} hideAmounts={hideAmounts} onMonth={setMonth} onBack={() => setMore('list')} onCategory={(k) => openCategory(k, 'all')} />
         ) : (
-          <MoreView
-            onInsights={() => setMore('insights')} syncLabel={moreLabel(snap, sample)} onSync={openSync}
-            qrCount={codes.length} onPay={() => setQrSheet('pay')} onPlan={() => setLimitOpen(true)}
-            motionOn={animate} motionLabel={motionLabel(systemReduced, reduceMotion)} motionLocked={systemReduced}
-            onMotion={() => store.dispatch(actions.setPrefs({ reduceMotion: !reduceMotion }))}
-            sample={sample} onSample={exploreSample}
-            onBackup={() => { void downloadBackup(); }} onImport={(f) => { void importBackup(f); }} onCsv={() => { void exportCsv(); }}
-            onSendQr={() => { void sendQr(); }} onImportQr={(f) => { void importQr(f); }} onReset={askReset}
-          />
+          <InsightsView entries={entries} month={month} now={now} hideAmounts={hideAmounts} onMonth={setMonth} onBack={() => setPage('home')} onCategory={(k) => openCategory(k, 'all')} />
         )}
       </main>
 
@@ -581,8 +643,9 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
         open={sheet}
         onClose={() => setSheet(false)}
         entry={editing}
-        defaultDate={defaultDate}
-        categories={categoryOptions(entries, DEFAULT_CATEGORIES)}
+        defaultDate={addDate ?? defaultDate}
+        categories={pickable}
+        onSaveCategory={saveCategory}
         prefill={prefill}
         sample={sample}
         connected={connected}
@@ -591,6 +654,18 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
       />
       <LimitSheet open={limitOpen} onClose={() => setLimitOpen(false)} month={month} current={limit} sample={sample} onSave={saveLimit} onRemove={removeLimit} />
       <FundSheet open={fundOpen} onClose={() => setFundOpen(false)} fund={fundEditing} sample={sample} onSave={saveFund} />
+      <CalendarSheet
+        open={calOpen} onClose={() => setCalOpen(false)} month={month} currentMonth={currentMonth} now={now}
+        entries={entries} fixedCosts={fixedCosts} hideAmounts={hideAmounts} onMonth={setMonth}
+        onAddOn={openAddOn} onOpenDay={openDay}
+      />
+      <DayExpensesSheet open={dayOpen} onClose={() => setDayOpen(false)} day={dayKey} entries={entries} now={now} onEdit={dayEdit} onAddOn={openAddOn} />
+      <FixedPaySheet
+        open={fixedPayOpen} onClose={() => setFixedPayOpen(false)} item={fixedPaying} month={month} sample={sample} onPay={payFixed}
+        suggested={fixedPaying ? expectedAmount(fixedPaying, entries, month) : 0}
+        last={fixedPaying ? lastPaid(fixedPaying, entries, month)?.amount ?? null : null}
+      />
+      <FixedCostSheet open={fixedOpen} onClose={() => setFixedOpen(false)} item={fixedEditing} categories={pickable} sample={sample} onSave={saveFixed} onDelete={deleteFixed} />
       <CategorySheet open={catOpen} onClose={() => setCatOpen(false)} category={cat.key} scope={cat.scope} entries={entries} month={month} now={now} onEdit={categoryEdit} onActivity={categoryActivity} />
       <SyncSheet open={syncOpen} onClose={() => setSyncOpen(false)} sync={sync} snap={snap} blocked={store.state.dataBlocked} ask={askConfirm} notify={(t) => notify(t)} />
       <BugReportSheet open={bugOpen} onClose={() => setBugOpen(false)} />
@@ -613,6 +688,17 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
           onMap={() => { setQuestsOpen(false); openGame(questMonth); }}
         />
       </PanelSheet>
+      <CategoriesSheet open={catsOpen} onClose={() => setCatsOpen(false)} saved={savedCategories} onAdd={saveCategory} onRemove={removeCategory} />
+      <SettingsSheet
+        open={settingsOpen} onClose={() => setSettingsOpen(false)}
+        onInsights={() => setPage('insights')} syncLabel={moreLabel(snap, sample)} onSync={openSync}
+        qrCount={codes.length} onPay={() => setQrSheet('pay')} onPlan={() => setLimitOpen(true)} onCategories={() => setCatsOpen(true)}
+        motionOn={animate} motionLabel={motionLabel(systemReduced, reduceMotion)} motionLocked={systemReduced}
+        onMotion={() => store.dispatch(actions.setPrefs({ reduceMotion: !reduceMotion }))}
+        sample={sample} onSample={exploreSample}
+        onBackup={() => { void downloadBackup(); }} onImport={(f) => { void importBackup(f); }} onCsv={() => { void exportCsv(); }}
+        onSendQr={() => { void sendQr(); }} onImportQr={(f) => { void importQr(f); }} onReset={askReset}
+      />
       <GameSheet open={gameOpen} onClose={() => setGameOpen(false)} entries={entries} prefs={active.prefs} month={gameMonth} now={now} onMonth={setGameMonth} />
     </div>
   );

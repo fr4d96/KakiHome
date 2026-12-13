@@ -1,6 +1,6 @@
 import { closedMonths } from './game';
 import { dayKeyOf, daysInMonth, monthKeyOf, pad, shiftMonth, validDate } from './dates';
-import { emptyPrefs, type BudgetRecords, type Entry, type Fund, type Prefs, type QrCode } from './types';
+import { emptyPrefs, type BudgetRecords, type Entry, type FixedCost, type Fund, type Prefs, type QrCode } from './types';
 import { MAX_AMOUNT, round, uid } from './util';
 
 /** Largest backup file KakiBudget will read. */
@@ -65,6 +65,43 @@ export function cleanData(raw: unknown): BudgetRecords {
 
 const goodLimit = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0 && n <= MAX_AMOUNT;
 
+/** Keep only well-formed fixed costs: finite amount > 0 (>= 0 when it varies), non-empty trimmed name, dueDay 1-31 or null, unique ids. */
+export function cleanFixedCosts(raw: unknown): FixedCost[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: FixedCost[] = [];
+  for (const item of raw) {
+    if (!isObj(item)) continue;
+    const name = typeof item.name === 'string' ? item.name.trim().slice(0, 100) : '';
+    const varies = item.varies === true;
+    const amount = typeof item.amount === 'number' ? item.amount : varies ? 0 : NaN;
+    if (!name || !Number.isFinite(amount) || amount < 0 || (amount === 0 && !varies) || amount > MAX_AMOUNT) continue;
+    const day = item.dueDay;
+    const dueDay = typeof day === 'number' && Number.isInteger(day) && day >= 1 && day <= 31 ? day : null;
+    let id = typeof item.id === 'string' && item.id ? item.id : uid();
+    if (seen.has(id)) id = uid();
+    seen.add(id);
+    out.push({ id, name, amount: round(amount), category: String(item.category ?? '').trim().slice(0, 100) || 'Other', dueDay, ...(varies ? { varies } : {}) });
+  }
+  return out;
+}
+
+/** Saved picker categories: strings, trimmed, non-empty, at most 100 characters, no case-insensitive repeats, at most 200. */
+export function cleanSavedCategories(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const v of raw) {
+    if (typeof v !== 'string') continue;
+    const name = v.trim();
+    if (!name || name.length > 100 || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    out.push(name);
+    if (out.length >= 200) break;
+  }
+  return out;
+}
+
 /** app.js `cleanPrefs`: unknown fields are kept so newer settings are never dropped. */
 export function cleanPrefs(raw: unknown): Prefs {
   const src = isObj(raw) ? raw : {};
@@ -74,6 +111,14 @@ export function cleanPrefs(raw: unknown): Prefs {
     for (const [key, value] of Object.entries(src.budgets)) {
       if (key.length === 7 && validDate(key) && (goodLimit(value) || value === null)) out.budgets[key] = value === null ? null : round(value as number);
     }
+  }
+  if ('fixedCosts' in src) {
+    if (Array.isArray(src.fixedCosts)) out.fixedCosts = cleanFixedCosts(src.fixedCosts);
+    else delete out.fixedCosts;
+  }
+  if ('savedCategories' in src) {
+    if (Array.isArray(src.savedCategories)) out.savedCategories = cleanSavedCategories(src.savedCategories);
+    else delete out.savedCategories;
   }
   return out;
 }
@@ -147,7 +192,7 @@ export type BackupFile = {
   sample: boolean;
   entries: Entry[];
   funds: Fund[];
-  preferences: { defaultBudget: number | null; budgets: Record<string, number | null>; gameClosed?: string[] };
+  preferences: { defaultBudget: number | null; budgets: Record<string, number | null>; gameClosed?: string[]; fixedCosts?: FixedCost[]; savedCategories?: string[] };
   qrCodes: QrCode[];
 };
 
@@ -156,7 +201,7 @@ export function buildBackup(data: BudgetRecords, prefs: Prefs, qrCodes: QrCode[]
   return {
     app: 'kakibudget', version: 2, exported: now.toISOString(), sample,
     entries: data.entries, funds: data.funds,
-    preferences: { defaultBudget: prefs.defaultBudget, budgets: prefs.budgets, ...(closedMonths(prefs).length ? { gameClosed: closedMonths(prefs) } : {}) },
+    preferences: { defaultBudget: prefs.defaultBudget, budgets: prefs.budgets, ...(closedMonths(prefs).length ? { gameClosed: closedMonths(prefs) } : {}), ...(cleanFixedCosts(prefs.fixedCosts).length ? { fixedCosts: cleanFixedCosts(prefs.fixedCosts) } : {}), ...(cleanSavedCategories(prefs.savedCategories).length ? { savedCategories: cleanSavedCategories(prefs.savedCategories) } : {}) },
     qrCodes,
   };
 }
