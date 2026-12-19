@@ -76,14 +76,15 @@ describe('Code.gs', () => {
   it('older actions answer as before, plus qr.stamp, and never make a QR tab', () => {
     const { post, sheets } = load();
     const put = post({ action: 'put', entry: { id: 'a', date: '2026-12-01', category: 'Grocery', description: 'milk', amount: 5, note: '' } });
-    expect(put).toEqual({ ok: true, entries: [{ id: 'a', date: '2026-12-01', category: 'Grocery', description: 'milk', amount: 5, note: '' }], funds: [], qr: { stamp: 'none' }, fixedCosts: [] });
+    expect(put).toEqual({ ok: true, entries: [{ id: 'a', date: '2026-12-01', category: 'Grocery', description: 'milk', amount: 5, note: '' }], funds: [], qr: { stamp: 'none' }, fixedCosts: [], jars: [] });
     expect(post({ action: 'putFund', fund: { id: 'f', description: 'Pay', amount: 100 } }).funds).toEqual([{ id: 'f', description: 'Pay', amount: 100 }]);
     expect(post({ action: 'replace', entries: [], funds: [] })).toMatchObject({ ok: true, entries: [], funds: [] });
-    expect(post({ action: 'list' })).toEqual({ ok: true, entries: [], funds: [], qr: { stamp: 'none' }, fixedCosts: [] });
+    expect(post({ action: 'list' })).toEqual({ ok: true, entries: [], funds: [], qr: { stamp: 'none' }, fixedCosts: [], jars: [] });
     expect(post({ action: 'nope' })).toEqual({ ok: false, error: 'Unknown action: nope' });
     expect(post({ action: 'list', key: 'wrong' })).toEqual({ ok: false, error: 'Wrong secret key' });
     expect(sheets.has('QR codes')).toBe(false);
     expect(sheets.has('Fixed costs')).toBe(false);
+    expect(sheets.has('Jars')).toBe(false);
   });
 
   it('a real-size picture (95,375 characters) is split over cells under the limit and read back whole', () => {
@@ -224,5 +225,32 @@ describe('the app against the real Code.gs', () => {
     await b.sync.flush();
     expect(b.env.fixed).toEqual([]);
     expect(b.sync.getSnapshot()).toMatchObject({ fixed: 'on', waiting: 0 });
+  });
+
+  it('jars: two tabs made by the first write, moves nested in every answer, bad ones refused or skipped', () => {
+    const { post, sheets } = load();
+    expect(post({ action: 'list' }).jars).toEqual([]);
+    expect(sheets.has('Jars')).toBe(false);
+    const jar = { id: 'j1', name: 'Bali', emoji: '🏝️', color: '#4FB8FF', goal: 5000, created: '2026-12-01' };
+    const r = post({ action: 'putJar', jar });
+    expect(r.jars).toMatchObject([{ id: 'j1', name: 'Bali', emoji: '🏝️', color: '#4fb8ff', goal: 5000, moves: [] }]);
+    expect(sheets.get('Jars')!.grid[0]).toEqual(['id', 'name', 'emoji', 'color', 'goal', 'created', 'updated']);
+    post({ action: 'putJarMove', jarId: 'j1', move: { id: 'm1', date: '2026-12-02', amount: 100, note: 'start' } });
+    const spent = post({ action: 'putJarMove', jarId: 'j1', move: { id: 'm2', date: '2026-12-03', amount: -30.5, note: '=sneaky' } });
+    expect(sheets.get('Jar moves')!.grid[0]).toEqual(['id', 'jarId', 'date', 'amount', 'note', 'updated']);
+    expect(spent.jars[0].moves).toEqual([
+      { id: 'm1', date: '2026-12-02', amount: 100, note: 'start' },
+      { id: 'm2', date: '2026-12-03', amount: -30.5, note: '=sneaky' },
+    ]);
+    expect(post({ action: 'putJar', jar: { ...jar, name: 'Bali 2027', goal: '' } }).jars[0]).toMatchObject({ name: 'Bali 2027', goal: null });
+    expect(post({ action: 'putJar', jar: { ...jar, name: '  ' } }).error).toMatch(/^Bad jar/);
+    expect(post({ action: 'putJarMove', jarId: 'j1', move: { id: 'x', date: 'soon', amount: 5 } }).error).toMatch(/^Bad jar/);
+    expect(post({ action: 'putJarMove', jarId: 'j1', move: { id: 'x', date: '2026-12-03', amount: 0 } }).error).toMatch(/^Bad jar/);
+    // A hand-typed bad row, and a move whose jar is gone, are left out.
+    sheets.get('Jar moves')!.grid.push(['h1', 'j1', 'not a date', '5', '', ''], ['h2', 'ghost', '2026-12-04', '5', '', '']);
+    expect(post({ action: 'list' }).jars[0].moves.map((m: { id: string }) => m.id)).toEqual(['m1', 'm2']);
+    expect(post({ action: 'delJarMove', id: 'm2' }).jars[0].moves).toHaveLength(1);
+    expect(post({ action: 'delJar', id: 'j1' }).jars).toEqual([]);
+    expect(sheets.get('Jar moves')!.grid.flat()).not.toContain('m1');
   });
 });

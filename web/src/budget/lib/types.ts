@@ -23,6 +23,20 @@ export type FixedCost = {
   varies?: boolean;
 };
 
+/** One move in a savings jar. `amount` is signed: positive = money added, negative = spent from the jar. `date` is YYYY-MM-DD. */
+export type JarMove = { id: string; date: string; amount: number; note: string };
+
+/** A savings jar: a pot of money with an optional goal. Its balance is the sum of its moves; moves are never expenses. */
+export type Jar = {
+  id: string; name: string; emoji: string;
+  /** A #rrggbb colour for the liquid. */
+  color: string;
+  goal: number | null;
+  /** YYYY-MM-DD the jar was made. */
+  created: string;
+  moves: JarMove[];
+};
+
 /** What `house-spending-tracker.v1` holds. */
 export type BudgetRecords = { entries: Entry[]; funds: Fund[] };
 
@@ -40,6 +54,10 @@ export type Prefs = {
   fixedCosts?: FixedCost[];
   /** Categories the user added for the picker (names only; past expenses keep theirs). */
   savedCategories?: string[];
+  /** The jar shown in the card at the top of the Jars page (this device only). */
+  pinnedJar?: string;
+  /** Savings jars. Device-only: never written as expenses and never sent to the Google Sheet. */
+  jars?: Jar[];
 } & Record<string, unknown>;
 
 /** A payment QR code image (`kakibudget.qr.v1`). `image` is a data: URL. */

@@ -1,6 +1,6 @@
 # KakiBudget Apps Script (Google Sheet sync)
 
-`Code.gs` is the script behind your KakiBudget Google Sheet. KakiHome 2.2.0 added payment **QR codes** to it, and KakiHome 2.4.0 adds the **fixed costs** list.
+`Code.gs` is the script behind your KakiBudget Google Sheet. KakiHome 2.2.0 added payment **QR codes** to it, KakiHome 2.4.0 adds the **fixed costs** list, and the savings **jars** now sync too.
 The old site `budget.kakihub.my` keeps working with it unchanged: every older action answers exactly as before.
 
 Until you update, KakiHome keeps QR codes on the device (as in 2.1.0) and the Pay sheet says
@@ -37,3 +37,13 @@ To turn it on, paste the new `Code.gs` and **redeploy the script as a new versio
 On the first sync after that, this device's list is joined with the Sheet's by id (this device's copy wins when both have the same one) and anything only on this device is uploaded. After that the Sheet's list is the one every phone follows.
 
 The **Fixed costs** tab (made when the first one is saved) is `id | name | amount | category | dueDay | varies | updated`. You can edit or delete rows by hand; `varies` is `yes` for a bill whose amount changes each month. Rows that make no sense (no name, a due day outside 1 to 31) are ignored.
+
+## Savings jars
+
+Jars (and every deposit or spending in them) sync to the Sheet too, so every phone shows the same jars. Jar moves are **not** expenses: they never appear in the Expenses tab.
+
+To turn it on, paste the new `Code.gs` and **redeploy as a new version** (*Deploy → Manage deployments → Edit → Version: New version → Deploy*). Until you do, jars stay on each device and nothing else changes.
+
+On the first sync after that, this device's jars are joined with the Sheet's by id (jars by id, moves by move id; this device's copy wins on a clash) and anything only on this device is uploaded. After that the Sheet's jars are the ones every phone follows.
+
+Two tabs are made when the first jar is saved: **Jars** is `id | name | emoji | color | goal | created | updated`, and **Jar moves** is `id | jarId | date | amount | note | updated`, one row per deposit (positive) or spending (negative), so two phones adding to the same jar never overwrite each other. You can edit rows by hand; rows that make no sense are ignored, and moves whose jar is gone are left out.

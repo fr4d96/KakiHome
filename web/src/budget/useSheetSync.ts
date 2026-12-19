@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { QUEUE_KEY, SYNC_KEY, SheetSync, type FetchFn, type KV, type SyncSnapshot } from './lib/sheet';
 import type { BudgetAction } from './lib/store';
-import type { BudgetRecords, FixedCost, QrCode } from './lib/types';
+import type { BudgetRecords, FixedCost, Jar, QrCode } from './lib/types';
 
 type Options = {
   /** The records on this device (real data, not the sample). */
@@ -16,6 +16,10 @@ type Options = {
   fixed: FixedCost[];
   /** Replace this device's fixed costs with the Sheet's (must not queue anything). */
   applyFixed: (list: FixedCost[]) => void;
+  /** This device's savings jars (real ones, not the sample's). */
+  jars: Jar[];
+  /** Replace this device's jars with the Sheet's (must not queue anything). */
+  applyJars: (list: Jar[]) => void;
   /** Sample mode: never queued, sent or pulled. */
   sample: boolean;
   /** Saved data could not be read: leave it alone, do not overwrite it from the Sheet. */
@@ -32,9 +36,9 @@ function safeStorage(): KV | null {
  * visible again; follows connection changes made in another tab. `fetch` and `navigator.onLine` are read when used, so
  * a test can stub `window.fetch` before the first request.
  */
-export function useSheetSync({ records, apply, qr, applyQr, fixed, applyFixed, sample, blocked }: Options): { sync: SheetSync; snap: SyncSnapshot; queueAfterReplace: (a: BudgetAction) => void } {
-  const live = useRef({ records, apply, qr, applyQr, fixed, applyFixed, sample, blocked });
-  live.current = { records, apply, qr, applyQr, fixed, applyFixed, sample, blocked };
+export function useSheetSync({ records, apply, qr, applyQr, fixed, applyFixed, jars, applyJars, sample, blocked }: Options): { sync: SheetSync; snap: SyncSnapshot; queueAfterReplace: (a: BudgetAction) => void } {
+  const live = useRef({ records, apply, qr, applyQr, fixed, applyFixed, jars, applyJars, sample, blocked });
+  live.current = { records, apply, qr, applyQr, fixed, applyFixed, jars, applyJars, sample, blocked };
 
   const ref = useRef<SheetSync | null>(null);
   if (!ref.current) {
@@ -50,6 +54,8 @@ export function useSheetSync({ records, apply, qr, applyQr, fixed, applyFixed, s
       applyQr: (codes) => { live.current.applyQr(codes); },
       getFixed: () => live.current.fixed,
       applyFixed: (list) => { live.current.applyFixed(list); },
+      getJars: () => live.current.jars,
+      applyJars: (list) => { live.current.applyJars(list); },
     });
   }
   const sync = ref.current;

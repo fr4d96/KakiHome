@@ -12,7 +12,8 @@ html[data-home='budget'] .sheet-handle { background: rgba(255, 255, 255, 0.35); 
 
 /* Layout: header and page row stay put, the page scrolls between them and the Add button, which sits where the
    sip buttons sit on the water home (same .app bottom padding, so it clears the iOS 26 bottom blur). */
-.budget-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.budget-nav { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
+.budget-nav .nav-label { font-size: 0.68rem; }
 .nav-btn.on { background: var(--sun); }
 .budget-app > .budget-main {
   flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;

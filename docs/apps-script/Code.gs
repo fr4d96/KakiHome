@@ -18,6 +18,13 @@
  * id, name, amount, category, dueDay, varies, updated. One row per monthly bill; you can edit it by hand.
  * Every answer of an updated script also carries fixedCosts: [...], which is how the app tells an
  * updated script from an old one (the older KakiBudget site ignores it).
+ *
+ * Since the savings-jars update there are two more tabs, made when the first jar is saved:
+ * "Jars" (id, name, emoji, color, goal, created, updated: one row per jar) and "Jar moves"
+ * (id, jarId, date, amount, note, updated: one row per deposit or spending, a spending is negative).
+ * Every answer of an updated script also carries jars: [...], each jar with its moves nested.
+ * After pasting this file you must redeploy: Deploy → Manage deployments → Edit → Version: New version → Deploy.
+ * Until you do, jars stay on each device and nothing else changes.
  */
 
 var ENTRY_TAB = 'Expenses';
@@ -31,6 +38,11 @@ var QR_CHUNK = 45000;     // characters of picture per cell (a cell holds at mos
 var QR_MAX = 1000000;     // largest picture kept, in characters
 var FIXED_TAB = 'Fixed costs';
 var FIXED_HEADERS = ['id', 'name', 'amount', 'category', 'dueDay', 'varies', 'updated'];
+var JAR_TAB = 'Jars';
+var JAR_HEADERS = ['id', 'name', 'emoji', 'color', 'goal', 'created', 'updated'];
+var MOVE_TAB = 'Jar moves';
+var MOVE_HEADERS = ['id', 'jarId', 'date', 'amount', 'note', 'updated'];
+var MAX_AMOUNT = 999999999.99;
 
 // ---------- menu in the sheet ----------
 function onOpen() {
@@ -112,13 +124,29 @@ function doPost(e) {
         writeFixed_(fixedList); break;
       case 'delFixed':
         writeFixed_(readFixed_().filter(function (f) { return f.id !== String(req.id); })); break;
+      case 'putJar':
+        var jar = cleanJar_(req.jar);
+        var jarList = readJarRows_();
+        upsert_(jarList, jar);
+        writeTab_(JAR_TAB, JAR_HEADERS, jarList); break;
+      case 'delJar':
+        var jarId = String(req.id);
+        writeTab_(JAR_TAB, JAR_HEADERS, readJarRows_().filter(function (j) { return j.id !== jarId; }));
+        writeTab_(MOVE_TAB, MOVE_HEADERS, readMoveRows_().filter(function (m) { return m.jarId !== jarId; })); break;
+      case 'putJarMove':
+        var move = cleanJarMove_(req.move, req.jarId);
+        var moveList = readMoveRows_();
+        upsert_(moveList, move);
+        writeTab_(MOVE_TAB, MOVE_HEADERS, moveList); break;
+      case 'delJarMove':
+        writeTab_(MOVE_TAB, MOVE_HEADERS, readMoveRows_().filter(function (m) { return m.id !== String(req.id); })); break;
       default:
         return json_({ ok: false, error: 'Unknown action: ' + req.action });
     }
     if (changedEntries) writeTable_(ENTRY_TAB, ENTRY_HEADERS, entries);
     if (changedFunds) writeTable_(FUND_TAB, FUND_HEADERS, funds);
     if (qrChanged) { SpreadsheetApp.flush(); qrAfter = qrStamp_(); }
-    var out = { ok: true, entries: entries, funds: funds, qr: { stamp: qrAfter }, fixedCosts: readFixed_() };
+    var out = { ok: true, entries: entries, funds: funds, qr: { stamp: qrAfter }, fixedCosts: readFixed_(), jars: readJars_() };
     if (qrChanged) out.qr.prev = qrBefore; // lets the app tell its own change from someone else's
     if (qrCodes) out.qrCodes = qrCodes;
     return json_(out);
@@ -373,4 +401,119 @@ function writeFixed_(list) {
   sheet.getRange(1, 1, out.length, FIXED_HEADERS.length).setValues(out);
   sheet.setFrozenRows(1);
   sheet.getRange(1, 1, 1, FIXED_HEADERS.length).setFontWeight('bold');
+}
+
+// ---------- savings jars ----------
+/** A jar from the app (its fields only), checked. Errors start with "Bad jar" so the app knows not to retry. */
+function cleanJar_(j) {
+  j = j || {};
+  var name = String(j.name || '').trim().slice(0, 40);
+  if (!name) throw new Error('Bad jar: give it a name.');
+  var goal = j.goal === '' || j.goal == null ? null : cleanAmount_(j.goal);
+  if (goal !== null && (goal <= 0 || goal > MAX_AMOUNT)) throw new Error('Bad jar: the goal must be more than 0.');
+  var color = String(j.color || '').trim();
+  var created = String(j.created || '').trim();
+  return {
+    id: String(j.id || Utilities.getUuid()).slice(0, 100),
+    name: name,
+    emoji: Array.from(String(j.emoji || '').trim()).slice(0, 4).join('') || '🫙',
+    color: /^#[0-9a-fA-F]{6}$/.test(color) ? color.toLowerCase() : '#22c495',
+    goal: goal,
+    created: /^\d{4}-\d{2}-\d{2}$/.test(created) ? created : Utilities.formatDate(new Date(), SpreadsheetApp.getActive().getSpreadsheetTimeZone(), 'yyyy-MM-dd'),
+    updated: new Date().toISOString()
+  };
+}
+
+/** One deposit (+) or spending (-) of a jar, checked. Errors start with "Bad jar". */
+function cleanJarMove_(m, jarId) {
+  m = m || {};
+  var jar = String(jarId || m.jarId || '').trim().slice(0, 100);
+  if (!jar) throw new Error('Bad jar move: it belongs to no jar.');
+  var date = cleanDate_(m.date);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Bad jar move: the date must be YYYY-MM-DD.');
+  var amount = cleanAmount_(m.amount);
+  if (amount === 0 || Math.abs(amount) > MAX_AMOUNT) throw new Error('Bad jar move: the amount must not be 0.');
+  return {
+    id: String(m.id || Utilities.getUuid()).slice(0, 100),
+    jarId: jar,
+    date: date,
+    amount: amount,
+    note: String(m.note || '').trim().slice(0, 120),
+    updated: new Date().toISOString()
+  };
+}
+
+/** Rows of a tab as plain objects keyed by header (blank rows skipped). Nothing is created. */
+function readRawRows_(tab, headers) {
+  var sheet = SpreadsheetApp.getActive().getSheetByName(tab);
+  if (!sheet) return [];
+  var values = sheet.getDataRange().getValues();
+  if (values.length < 2) return [];
+  var head = values[0].map(function (h) { return String(h).trim().toLowerCase(); });
+  var out = [];
+  for (var r = 1; r < values.length; r++) {
+    var obj = {}, blank = true;
+    headers.forEach(function (h) {
+      var c = head.indexOf(h.toLowerCase());
+      obj[h] = c >= 0 ? qrUncell_(values[r][c]).trim() : '';
+      if (obj[h] !== '') blank = false;
+    });
+    if (!blank) out.push(obj);
+  }
+  return out;
+}
+
+/** Every jar row (fields only). Bad hand-typed rows are skipped; rows without an id get one. */
+function readJarRows_() {
+  var out = [], fixedUp = false;
+  readRawRows_(JAR_TAB, JAR_HEADERS).forEach(function (obj) {
+    if (!obj.id) { obj.id = Utilities.getUuid(); fixedUp = true; }
+    try {
+      var row = cleanJar_(obj);
+      row.updated = obj.updated;
+      out.push(row);
+    } catch (err) { /* a hand-typed row that makes no sense: leave it out, leave it in the tab */ }
+  });
+  if (fixedUp) writeTab_(JAR_TAB, JAR_HEADERS, out);
+  return out;
+}
+
+/** Every move row. Bad hand-typed rows are skipped; rows without an id get one. */
+function readMoveRows_() {
+  var out = [], fixedUp = false;
+  readRawRows_(MOVE_TAB, MOVE_HEADERS).forEach(function (obj) {
+    if (!obj.id) { obj.id = Utilities.getUuid(); fixedUp = true; }
+    try {
+      var row = cleanJarMove_(obj, obj.jarId);
+      row.updated = obj.updated;
+      out.push(row);
+    } catch (err) { /* skipped, see readJarRows_ */ }
+  });
+  if (fixedUp) writeTab_(MOVE_TAB, MOVE_HEADERS, out);
+  return out;
+}
+
+/** The answer's jars: each with its moves nested. Moves whose jar is gone are ignored. */
+function readJars_() {
+  var jars = readJarRows_(), byId = {};
+  jars.forEach(function (j) { j.moves = []; byId[j.id] = j; });
+  readMoveRows_().forEach(function (m) {
+    if (byId[m.jarId]) byId[m.jarId].moves.push({ id: m.id, date: m.date, amount: m.amount, note: m.note });
+  });
+  return jars;
+}
+
+/** Rewrite a tab (one row per object, as text so dates stay dates-as-text). Creates it when missing. */
+function writeTab_(tab, headers, list) {
+  var ss = SpreadsheetApp.getActive();
+  var sheet = ss.getSheetByName(tab) || ss.insertSheet(tab);
+  var rows = list.map(function (r) {
+    return headers.map(function (h) { return r[h] == null ? '' : typeof r[h] === 'number' ? r[h] : qrCell_(r[h]); });
+  });
+  sheet.clearContents();
+  var out = [headers].concat(rows);
+  sheet.getRange(1, 1, Math.max(sheet.getMaxRows(), out.length), Math.max(sheet.getMaxColumns(), headers.length)).setNumberFormat('@');
+  sheet.getRange(1, 1, out.length, headers.length).setValues(out);
+  sheet.setFrozenRows(1);
+  sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
 }

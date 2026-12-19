@@ -1,6 +1,7 @@
 import { closedMonths } from './game';
 import { dayKeyOf, daysInMonth, monthKeyOf, pad, shiftMonth, validDate } from './dates';
-import { emptyPrefs, type BudgetRecords, type Entry, type FixedCost, type Fund, type Prefs, type QrCode } from './types';
+import { DEFAULT_JAR_COLOR, DEFAULT_JAR_EMOJI, MAX_JARS, MAX_JAR_MOVES } from './jars';
+import { emptyPrefs, type BudgetRecords, type Entry, type FixedCost, type Fund, type Jar, type JarMove, type Prefs, type QrCode } from './types';
 import { MAX_AMOUNT, round, uid } from './util';
 
 /** Largest backup file KakiBudget will read. */
@@ -86,6 +87,39 @@ export function cleanFixedCosts(raw: unknown): FixedCost[] {
   return out;
 }
 
+/** Keep only well-formed jars: a name, a #rrggbb colour, a goal > 0 or null, and moves with a real day, a non-zero amount and unique ids. Ids are kept unique. */
+export function cleanJars(raw: unknown, today: string = dayKeyOf(new Date())): Jar[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: Jar[] = [];
+  for (const item of raw) {
+    if (!isObj(item) || out.length >= MAX_JARS) continue;
+    const name = typeof item.name === 'string' ? item.name.trim().slice(0, 40) : '';
+    if (!name) continue;
+    let id = typeof item.id === 'string' && item.id ? item.id : uid();
+    if (seen.has(id)) id = uid();
+    seen.add(id);
+    const emoji = typeof item.emoji === 'string' && item.emoji.trim() ? [...item.emoji.trim()].slice(0, 4).join('') : DEFAULT_JAR_EMOJI;
+    const color = typeof item.color === 'string' && /^#[0-9a-f]{6}$/i.test(item.color) ? item.color.toLowerCase() : DEFAULT_JAR_COLOR;
+    const goal = goodLimit(item.goal) ? round(item.goal) : null;
+    const created = typeof item.created === 'string' && item.created.length === 10 && validDate(item.created) ? item.created : today;
+    const moveIds = new Set<string>();
+    const moves: JarMove[] = [];
+    for (const m of Array.isArray(item.moves) ? item.moves : []) {
+      if (!isObj(m) || moves.length >= MAX_JAR_MOVES) continue;
+      const amount = typeof m.amount === 'number' ? round(m.amount) : NaN;
+      if (!Number.isFinite(amount) || amount === 0 || Math.abs(amount) > MAX_AMOUNT) continue;
+      if (typeof m.date !== 'string' || m.date.length !== 10 || !validDate(m.date)) continue;
+      let mid = typeof m.id === 'string' && m.id ? m.id : uid();
+      if (moveIds.has(mid)) mid = uid();
+      moveIds.add(mid);
+      moves.push({ id: mid, date: m.date, amount, note: typeof m.note === 'string' ? m.note.trim().slice(0, 120) : '' });
+    }
+    out.push({ id, name, emoji, color, goal, created, moves });
+  }
+  return out;
+}
+
 /** Saved picker categories: strings, trimmed, non-empty, at most 100 characters, no case-insensitive repeats, at most 200. */
 export function cleanSavedCategories(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
@@ -119,6 +153,11 @@ export function cleanPrefs(raw: unknown): Prefs {
   if ('savedCategories' in src) {
     if (Array.isArray(src.savedCategories)) out.savedCategories = cleanSavedCategories(src.savedCategories);
     else delete out.savedCategories;
+  }
+  if ('pinnedJar' in src && (typeof src.pinnedJar !== 'string' || !src.pinnedJar)) delete out.pinnedJar;
+  if ('jars' in src) {
+    if (Array.isArray(src.jars)) out.jars = cleanJars(src.jars);
+    else delete out.jars;
   }
   return out;
 }
@@ -192,7 +231,7 @@ export type BackupFile = {
   sample: boolean;
   entries: Entry[];
   funds: Fund[];
-  preferences: { defaultBudget: number | null; budgets: Record<string, number | null>; gameClosed?: string[]; fixedCosts?: FixedCost[]; savedCategories?: string[] };
+  preferences: { defaultBudget: number | null; budgets: Record<string, number | null>; gameClosed?: string[]; fixedCosts?: FixedCost[]; savedCategories?: string[]; jars?: Jar[] };
   qrCodes: QrCode[];
 };
 
@@ -201,7 +240,7 @@ export function buildBackup(data: BudgetRecords, prefs: Prefs, qrCodes: QrCode[]
   return {
     app: 'kakibudget', version: 2, exported: now.toISOString(), sample,
     entries: data.entries, funds: data.funds,
-    preferences: { defaultBudget: prefs.defaultBudget, budgets: prefs.budgets, ...(closedMonths(prefs).length ? { gameClosed: closedMonths(prefs) } : {}), ...(cleanFixedCosts(prefs.fixedCosts).length ? { fixedCosts: cleanFixedCosts(prefs.fixedCosts) } : {}), ...(cleanSavedCategories(prefs.savedCategories).length ? { savedCategories: cleanSavedCategories(prefs.savedCategories) } : {}) },
+    preferences: { defaultBudget: prefs.defaultBudget, budgets: prefs.budgets, ...(closedMonths(prefs).length ? { gameClosed: closedMonths(prefs) } : {}), ...(cleanFixedCosts(prefs.fixedCosts).length ? { fixedCosts: cleanFixedCosts(prefs.fixedCosts) } : {}), ...(cleanSavedCategories(prefs.savedCategories).length ? { savedCategories: cleanSavedCategories(prefs.savedCategories) } : {}), ...(cleanJars(prefs.jars ?? []).length ? { jars: cleanJars(prefs.jars ?? []) } : {}) },
     qrCodes,
   };
 }
@@ -280,5 +319,25 @@ export function makeDemo(now: Date = new Date()): BudgetRecords {
   return { entries, funds: [{ id: 'sample-fund-1', description: 'Household contributions', amount: 6000 }, { id: 'sample-fund-2', description: 'Sold an old bookshelf', amount: 180 }] };
 }
 
-export const demoPrefs = (): Prefs => ({ ...emptyPrefs(), defaultBudget: 5000 });
+/** A few example jars for sample mode, with moves dated back from `now`. */
+export function demoJars(now: Date = new Date()): Jar[] {
+  const ago = (days: number): string => dayKeyOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - days));
+  const mv = (jar: string, i: number, days: number, amount: number, note: string): JarMove => ({ id: `sample-jar-${jar}-${i}`, date: ago(days), amount, note });
+  return [
+    { id: 'sample-jar-bali', name: 'Bali trip', emoji: '🏝️', color: '#4fb8ff', goal: 5000, created: ago(95), moves: [
+      mv('bali', 1, 95, 1000, 'Kick-off'), mv('bali', 2, 62, 600, 'Bonus'), mv('bali', 3, 34, 500, ''), mv('bali', 4, 15, 450, 'Sold the old camera'), mv('bali', 5, 6, -120, 'Travel insurance'), mv('bali', 6, 2, 300, 'Salary top-up'),
+    ] },
+    { id: 'sample-jar-safety', name: 'Safety net', emoji: '🛟', color: '#22c495', goal: 10000, created: ago(210), moves: [
+      mv('safety', 1, 210, 5000, 'Starting amount'), mv('safety', 2, 150, 1200, ''), mv('safety', 3, 90, 1200, ''), mv('safety', 4, 40, -350, 'Car repair'), mv('safety', 5, 20, 1500, ''), mv('safety', 6, 4, 400, ''),
+    ] },
+    { id: 'sample-jar-console', name: 'New console', emoji: '🎮', color: '#a78bfa', goal: 2000, created: ago(70), moves: [
+      mv('console', 1, 70, 800, ''), mv('console', 2, 38, 700, ''), mv('console', 3, 9, 500, 'Done!'),
+    ] },
+    { id: 'sample-jar-mochi', name: 'Mochi treats', emoji: '🐶', color: '#ffb81f', goal: null, created: ago(50), moves: [
+      mv('mochi', 1, 50, 150, ''), mv('mochi', 2, 28, -45, 'Vet visit'), mv('mochi', 3, 5, 60, ''),
+    ] },
+  ];
+}
+
+export const demoPrefs = (): Prefs => ({ ...emptyPrefs(), defaultBudget: 5000, jars: demoJars() });
 

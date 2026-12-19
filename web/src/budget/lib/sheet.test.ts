@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { actions, budgetReducer, initialState } from './store';
-import { QR_SHEET_MAX, QR_SYNC_KEY, QUEUE_KEY, SYNC_KEY, SheetSync, callSheet, configProblem, moreLabel, opFromAction, readConfig, readQueue, statusLabel, validSyncUrl, type FetchFn, type KV, type SheetOp, FIXED_SYNC_KEY } from './sheet';
-import { STORAGE_KEY, type BudgetRecords, type Entry, type FixedCost, type Fund, type QrCode } from './types';
+import { QR_SHEET_MAX, QR_SYNC_KEY, QUEUE_KEY, SYNC_KEY, SheetSync, callSheet, configProblem, moreLabel, opFromAction, readConfig, readQueue, statusLabel, validSyncUrl, type FetchFn, type KV, type SheetOp, FIXED_SYNC_KEY, JARS_SYNC_KEY } from './sheet';
+import { STORAGE_KEY, type BudgetRecords, type Entry, type FixedCost, type Fund, type Jar, type QrCode } from './types';
 
 // Everything here uses a fake Sheet behind an injected fetch. Nothing reaches the network.
 
@@ -23,11 +23,12 @@ function memStorage(initial: Record<string, string> = {}, opts: { failWrites?: b
 }
 
 /** A tiny Code.gs: same actions, same answers. `qr: true` is the updated script (QR codes tab, stamps). */
-function fakeSheet(start: { entries?: unknown[]; funds?: unknown[]; qr?: boolean; qrCodes?: unknown[]; fixed?: boolean; fixedCosts?: unknown[] } = {}, key = KEY) {
+function fakeSheet(start: { entries?: unknown[]; funds?: unknown[]; qr?: boolean; qrCodes?: unknown[]; fixed?: boolean; fixedCosts?: unknown[]; jars?: boolean; jarList?: unknown[] } = {}, key = KEY) {
   let entries: any[] = [...(start.entries ?? [])];
   let funds: any[] = [...(start.funds ?? [])];
   let qrCodes: any[] = [...(start.qrCodes ?? [])];
   let fixedCosts: any[] = [...(start.fixedCosts ?? [])];
+  let jarList: any[] = JSON.parse(JSON.stringify(start.jarList ?? []));
   let version = 0;
   const calls: any[] = [];
   const inits: RequestInit[] = [];
@@ -38,9 +39,21 @@ function fakeSheet(start: { entries?: unknown[]; funds?: unknown[]; qr?: boolean
     calls.push({ url, ...req });
     if (state.down) throw new TypeError('Failed to fetch');
     if (state.failNext > 0) { state.failNext--; throw new TypeError('Failed to fetch'); }
-    const reply = (body: any) => ({ ok: state.httpStatus === 200, status: state.httpStatus, json: async () => { if (state.html) throw new SyntaxError('<html>'); return start.fixed && body.ok ? { ...body, fixedCosts } : body; } });
+    const reply = (body: any) => ({ ok: state.httpStatus === 200, status: state.httpStatus, json: async () => { if (state.html) throw new SyntaxError('<html>'); return body.ok ? { ...body, ...(start.fixed ? { fixedCosts } : {}), ...(start.jars ? { jars: jarList } : {}) } : body; } });
     if (req.key !== key) return reply({ ok: false, error: 'Wrong secret key' });
     const upsert = (list: any[], row: any) => { const i = list.findIndex((r) => r.id === row.id); if (i >= 0) list[i] = row; else list.push(row); };
+    if (start.jars && /^(putJar|delJar|putJarMove|delJarMove)$/.test(req.action)) {
+      if (req.action === 'putJar') {
+        if (req.jar?.name === 'REFUSE') return reply({ ok: false, error: 'Bad jar: give it a name.' });
+        const at = jarList.findIndex((j) => j.id === req.jar.id);
+        if (at >= 0) jarList[at] = { ...req.jar, moves: jarList[at].moves }; else jarList.push({ ...req.jar, moves: [] });
+      } else if (req.action === 'delJar') jarList = jarList.filter((j) => j.id !== req.id);
+      else if (req.action === 'putJarMove') {
+        const jar = jarList.find((j) => j.id === req.jarId);
+        if (jar) upsert(jar.moves, req.move);
+      } else jarList.forEach((j) => { j.moves = j.moves.filter((m: any) => m.id !== req.id); });
+      return reply({ ok: true, entries, funds, ...(start.qr ? { qr: { stamp: 'v' + version } } : {}) });
+    }
     if (start.fixed && (req.action === 'putFixed' || req.action === 'delFixed')) {
       if (req.action === 'putFixed') {
         if (req.fixed?.name === 'REFUSE') return reply({ ok: false, error: 'Bad fixed cost: give it a name.' });
@@ -73,13 +86,14 @@ function fakeSheet(start: { entries?: unknown[]; funds?: unknown[]; qr?: boolean
   const editQr = (list: any[]) => { qrCodes = list; version++; };
   /** Someone else changed the Fixed costs tab. */
   const editFixed = (list: any[]) => { fixedCosts = list; };
-  return { fetchFn, calls, inits, state, editQr, editFixed, get fixedCosts() { return fixedCosts; }, get entries() { return entries; }, get funds() { return funds; }, get qrCodes() { return qrCodes; } };
+  const editJars = (list: any[]) => { jarList = JSON.parse(JSON.stringify(list)); };
+  return { fetchFn, calls, inits, state, editQr, editFixed, editJars, get jarList() { return jarList; }, get fixedCosts() { return fixedCosts; }, get entries() { return entries; }, get funds() { return funds; }, get qrCodes() { return qrCodes; } };
 }
 
-function make(opts: { storage?: ReturnType<typeof memStorage>; sheet?: ReturnType<typeof fakeSheet>; local?: BudgetRecords; online?: boolean; sample?: boolean; qr?: QrCode[]; fixed?: FixedCost[] } = {}) {
+function make(opts: { storage?: ReturnType<typeof memStorage>; sheet?: ReturnType<typeof fakeSheet>; local?: BudgetRecords; online?: boolean; sample?: boolean; qr?: QrCode[]; fixed?: FixedCost[]; jars?: Jar[] } = {}) {
   const storage = opts.storage ?? memStorage();
   const sheet = opts.sheet ?? fakeSheet();
-  const env = { online: opts.online ?? true, sample: opts.sample ?? false, local: opts.local ?? { entries: [], funds: [] } as BudgetRecords, qr: opts.qr ?? [] as QrCode[], fixed: opts.fixed ?? [] as FixedCost[] };
+  const env = { online: opts.online ?? true, sample: opts.sample ?? false, local: opts.local ?? { entries: [], funds: [] } as BudgetRecords, qr: opts.qr ?? [] as QrCode[], fixed: opts.fixed ?? [] as FixedCost[], jars: opts.jars ?? [] as Jar[] };
   const applied: BudgetRecords[] = [];
   const appliedQr: QrCode[][] = [];
   const sync = new SheetSync({
@@ -93,6 +107,8 @@ function make(opts: { storage?: ReturnType<typeof memStorage>; sheet?: ReturnTyp
     applyQr: (q) => { env.qr = q; appliedQr.push(q); },
     getFixed: () => env.fixed,
     applyFixed: (l) => { env.fixed = l; },
+    getJars: () => env.jars,
+    applyJars: (l) => { env.jars = l; },
   });
   return { sync, storage, sheet, env, applied, appliedQr };
 }
@@ -837,5 +853,107 @@ describe('fixed costs in the Sheet', () => {
     m.sync.disconnect();
     expect(m.storage.getItem(FIXED_SYNC_KEY)).toBeNull();
     expect(m.sync.getSnapshot().fixed).toBe('unknown');
+  });
+});
+
+describe('jars in the Sheet', () => {
+  const mv = (id: string, amount = 10): Jar['moves'][number] => ({ id, date: '2026-12-01', amount, note: '' });
+  const jar = (id: string, over: Partial<Jar> = {}): Jar => ({ id, name: 'Jar ' + id, emoji: '🏝️', color: '#22c495', goal: 100, created: '2026-12-01', moves: [], ...over });
+  const fields = ({ moves: _m, ...f }: Jar) => f;
+  const sent = (sheet: ReturnType<typeof fakeSheet>) => sheet.calls.map((c) => c.action);
+
+  it('an old script: jars stay on the device, nothing jar is sent or queued', async () => {
+    const sheet = fakeSheet({ entries: [e('a')] });
+    const m = await connected({ sheet, jars: [jar('r', { moves: [mv('m')] })] });
+    m.sync.putJar(jar('r')); // queued before the first answer: the Sheet says "Unknown action", it is dropped
+    await vi.waitFor(() => expect(m.sync.getSnapshot().syncing).toBe(false));
+    await vi.waitFor(() => expect(m.sync.waiting).toBe(0));
+    expect(m.sync.getSnapshot().jars).toBe('old');
+    expect(m.env.jars.map((x) => x.id)).toEqual(['r']);
+    sheet.calls.length = 0;
+    m.sync.putJar(jar('s'));
+    m.sync.putJarMove('r', mv('n'));
+    m.sync.delJarMove('m');
+    m.sync.delJar('r');
+    expect(m.sync.waiting).toBe(0);
+    await m.sync.flush();
+    expect(sent(sheet)).toEqual(['list']);
+    expect(JSON.parse(m.storage.getItem(JARS_SYNC_KEY)!)).toEqual({ support: 'old', merged: false });
+  });
+
+  it('first sync joins jars by id and moves by move id (device wins) and uploads device-only items', async () => {
+    const sheet = fakeSheet({ jars: true, jarList: [jar('s1', { moves: [mv('x')] }), jar('both', { name: 'Sheet copy', moves: [mv('a'), mv('only-sheet')] })] });
+    const m = await connected({ sheet, jars: [jar('both', { name: 'Phone copy', moves: [mv('a'), mv('only-phone')] }), jar('p1', { moves: [mv('p')] })] });
+    await m.sync.flush();
+    expect(sent(sheet)).toEqual(['list', 'putJar', 'putJarMove', 'putJar', 'putJarMove']);
+    expect(sheet.jarList.map((j) => j.id).sort()).toEqual(['both', 'p1', 's1']);
+    const both = sheet.jarList.find((j) => j.id === 'both');
+    expect(both.name).toBe('Phone copy');
+    expect(both.moves.map((x: any) => x.id).sort()).toEqual(['a', 'only-phone', 'only-sheet']);
+    const local = m.env.jars.find((j) => j.id === 'both')!;
+    expect(local.moves.map((x) => x.id).sort()).toEqual(['a', 'only-phone', 'only-sheet']);
+    expect(m.env.jars.map((x) => x.id).sort()).toEqual(['both', 'p1', 's1']);
+    expect(m.sync.getSnapshot()).toMatchObject({ jars: 'on', waiting: 0, status: { kind: 'ok' } });
+    expect(JSON.parse(m.storage.getItem(JARS_SYNC_KEY)!)).toEqual({ support: 'on', merged: true });
+  });
+
+  it('later pulls replace the device jars with the Sheet\'s, and queue nothing', async () => {
+    const sheet = fakeSheet({ jars: true, jarList: [jar('a', { moves: [mv('m')] })] });
+    const m = await connected({ sheet, jars: [jar('a', { moves: [mv('m')] })] });
+    await m.sync.flush();
+    sheet.editJars([jar('a', { moves: [mv('m'), mv('m2', -5)] }), jar('b')]);
+    sheet.calls.length = 0;
+    await m.sync.flush();
+    expect(sent(sheet)).toEqual(['list']);
+    expect(m.env.jars.map((x) => [x.id, x.moves.length])).toEqual([['a', 2], ['b', 0]]);
+    sheet.editJars([]);
+    await m.sync.flush();
+    expect(m.env.jars).toEqual([]);
+    expect(m.sync.waiting).toBe(0);
+  });
+
+  it('jar and move changes go through the queue in order', async () => {
+    const sheet = fakeSheet({ jars: true });
+    const m = await connected({ sheet });
+    await m.sync.flush();
+    sheet.calls.length = 0;
+    m.sync.putJar(jar('j'));
+    m.sync.putJarMove('j', mv('m1'));
+    m.sync.delJarMove('m1');
+    await vi.waitFor(() => expect(m.sync.waiting).toBe(0));
+    expect(sent(sheet).slice(0, 3)).toEqual(['putJar', 'putJarMove', 'delJarMove']);
+    expect(sheet.jarList.map((j) => [j.id, j.moves.length])).toEqual([['j', 0]]);
+    expect(sheet.calls[0].jar).toEqual(fields(jar('j')));
+    m.sync.delJar('j');
+    await vi.waitFor(() => expect(m.sync.waiting).toBe(0));
+    expect(sheet.jarList).toEqual([]);
+  });
+
+  it('a refused jar is dropped and does not block the queue; sample mode queues nothing', async () => {
+    const sheet = fakeSheet({ jars: true });
+    const m = await connected({ sheet, online: false });
+    m.sync.putJar(jar('bad', { name: 'REFUSE' }));
+    m.sync.putJar(jar('ok'));
+    m.env.online = true;
+    await m.sync.flush();
+    expect(m.sync.waiting).toBe(0);
+    expect(sheet.jarList.map((x) => x.id)).toEqual(['ok']);
+    expect(m.sync.getSnapshot().jars).toBe('on');
+    m.env.sample = true;
+    m.sync.putJar(jar('s'));
+    m.sync.putJarMove('ok', mv('z'));
+    expect(m.sync.waiting).toBe(0);
+  });
+
+  it('after the script is updated, the next sync merges; disconnect forgets the state', async () => {
+    const storage = memStorage({ [JARS_SYNC_KEY]: JSON.stringify({ support: 'old', merged: false }) });
+    const sheet = fakeSheet({ jars: true });
+    const m = await connected({ sheet, storage, jars: [jar('p1', { moves: [mv('m')] })] });
+    await m.sync.flush();
+    expect(m.sync.getSnapshot().jars).toBe('on');
+    expect(sheet.jarList.map((x) => [x.id, x.moves.length])).toEqual([['p1', 1]]);
+    m.sync.disconnect();
+    expect(m.storage.getItem(JARS_SYNC_KEY)).toBeNull();
+    expect(m.sync.getSnapshot().jars).toBe('unknown');
   });
 });

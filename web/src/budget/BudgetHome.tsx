@@ -7,6 +7,11 @@ import { EntrySheet } from './components/EntrySheet';
 import { ActivityView } from './components/ActivityView';
 import { HomeView } from './components/HomeView';
 import { PlanView } from './components/PlanView';
+import { JarsView } from './components/JarsView';
+import { JarSheet, type JarInput } from './components/JarSheet';
+import { JarDetailSheet } from './components/JarDetailSheet';
+import { JarMoveSheet, type MoveInput, type MoveKind } from './components/JarMoveSheet';
+import { MAX_JARS, balance, goalReached, withMove, withoutMove } from './lib/jars';
 import { InsightsView } from './components/InsightsView';
 import { SettingsSheet } from './components/SettingsSheet';
 import { CategoriesSheet } from './components/CategoriesSheet';
@@ -43,14 +48,15 @@ import { dayKeyOf, daysInMonth, monthKeyOf, monthName, monthOf } from './lib/dat
 import { defaultFilters, type ActivityFilters } from './lib/activity';
 import { SAVE_FAILED, actions, budgetReducer, type BudgetAction, initialState, tryWriteRecords, useBudgetStore, type EntryInput, type FundInput } from './lib/store';
 import { budgetFor, monthTotal } from './lib/totals';
-import { QR_KEY, STORAGE_KEY, type Entry, type FixedCost, type Fund, type QrCode } from './lib/types';
+import { QR_KEY, STORAGE_KEY, type Entry, type FixedCost, type Fund, type Jar, type JarMove, type QrCode } from './lib/types';
 
 /** 'insights' is opened from Settings and is not in the page row. */
-type Page = 'home' | 'activity' | 'plan' | 'insights';
+type Page = 'home' | 'activity' | 'plan' | 'jars' | 'insights';
 
 const PAGES: { id: Exclude<Page, 'insights'>; icon: string; label: string }[] = [
   { id: 'home', icon: '🏠', label: 'Home' },
   { id: 'activity', icon: '🧾', label: 'Activity' },
+  { id: 'jars', icon: '🫙', label: 'Jars' },
   { id: 'plan', icon: '🎯', label: 'Plan' },
 ];
 
@@ -89,6 +95,9 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
     fixed: store.state.prefs.fixedCosts ?? [],
     // Straight into prefs, not through `dispatch`: a pull from the Sheet must not be queued back to it.
     applyFixed: (list) => store.dispatch(actions.setPrefs({ fixedCosts: list })),
+    jars: store.state.prefs.jars ?? [],
+    // Same: a pull from the Sheet is written straight into prefs and never queued back.
+    applyJars: (list) => store.dispatch(actions.setPrefs({ jars: list })),
     sample,
     blocked: store.state.dataBlocked,
   });
@@ -137,6 +146,15 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
   const [gameMonth, setGameMonth] = useState(currentMonth);
   const [coinPop, setCoinPop] = useState<{ id: number; n: number } | null>(null);
   const [confetti, setConfetti] = useState(0);
+  const [jarOpen, setJarOpen] = useState(false);
+  const [jarEditing, setJarEditing] = useState<Jar | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [moveEditing, setMoveEditing] = useState<JarMove | null>(null);
+  const [moveKind, setMoveKind] = useState<MoveKind>('add');
+  /** The jar that just got money: coins drop into it for a moment. */
+  const [jarFx, setJarFx] = useState<{ id: string; n: number } | null>(null);
   const toastTimer = useRef(0);
   const sampleRef = useRef(sample);
   sampleRef.current = sample;
@@ -245,6 +263,124 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
     const name = monthName(m, true).split(' ')[0];
     const paid = sample ? '' : `+${CLOSE_COINS} coins. `;
     notify(`${name} logged ✅`, paid + (m === currentMonth ? `Your report comes when ${name} ends.` : 'Nice and tidy.') + suffix);
+  };
+
+  // ---- Savings jars: the list lives in prefs (lib/jars.ts). Moves are never expenses; with a Sheet connected they sync as jar rows ----
+  const jars = active.prefs.jars ?? [];
+  const jarsRef = useRef(jars);
+  jarsRef.current = jars;
+  const detailJar = jars.find((j) => j.id === detailId) ?? null;
+  const pinnedJar = jars.find((j) => j.id === active.prefs.pinnedJar) ?? null;
+  /** Pin a jar to the card at the top of the Jars page, or unpin it. A preference: this device only. */
+  const togglePin = (jar: Jar) => {
+    const on = pinnedJar?.id === jar.id;
+    dispatch(actions.setPrefs({ pinnedJar: on ? undefined : jar.id }));
+    notify(on ? 'Unpinned' : `${jar.name} pinned 📌`, on ? 'The top card is hidden until you pin a jar.' : 'Its progress now shows at the top of Jars.');
+  };
+  useEffect(() => {
+    if (!jarFx) return;
+    const t = window.setTimeout(() => setJarFx(null), 2000);
+    return () => window.clearTimeout(t);
+  }, [jarFx]);
+  const celebrate = () => { setConfetti(Date.now()); playSfx('coin', 0.1); };
+  const saveJars = (next: Jar[]) => dispatch(actions.setPrefs({ jars: next }));
+  const sheetJar = (jar: Jar) => {
+    if (sample) return;
+    sync.putJar(jar);
+    jar.moves.forEach((m) => sync.putJarMove(jar.id, m));
+  };
+
+  const openNewJar = () => { setJarEditing(null); setJarOpen(true); };
+  const openJar = (jar: Jar) => { setDetailId(jar.id); setDetailOpen(true); };
+  const openMove = (kind: MoveKind, move: JarMove | null) => { setMoveKind(kind); setMoveEditing(move); setMoveOpen(true); };
+
+  const saveJar = (input: JarInput, wasEdit: boolean): string | void => {
+    if (wasEdit) {
+      const old = jars.find((j) => j.id === input.id);
+      if (!old) return 'That jar is no longer here.';
+      const jar: Jar = { ...old, name: input.name, emoji: input.emoji, color: input.color, goal: input.goal };
+      saveJars(jars.map((j) => (j.id === jar.id ? jar : j)));
+      if (!sample) sync.putJar(jar);
+      setJarOpen(false);
+      notify('Jar updated', 'Looking good.' + suffix);
+      return;
+    }
+    if (jars.length >= MAX_JARS) return 'That is a lot of jars already. Remove one you no longer need first.';
+    const day = dayKeyOf(new Date());
+    const jar: Jar = {
+      id: uid(), name: input.name, emoji: input.emoji, color: input.color, goal: input.goal, created: day,
+      moves: input.start > 0 ? [{ id: uid(), date: day, amount: round(input.start), note: 'Starting amount' }] : [],
+    };
+    saveJars([...jars, jar]);
+    sheetJar(jar);
+    setJarOpen(false);
+    setPage('jars');
+    if (jar.moves.length) setJarFx({ id: jar.id, n: Date.now() });
+    if (goalReached(jar)) celebrate();
+    notify('Jar created 🫙', (jar.moves.length ? 'Coins dropped in. ' : 'Tap it to add the first coins. ') + suffix.trim());
+  };
+  const askDeleteJar = (jar: Jar) => {
+    askConfirm({
+      title: 'Empty and remove this jar?',
+      message: `${jar.name} holds ${rm(balance(jar))} in ${jar.moves.length} ${jar.moves.length === 1 ? 'move' : 'moves'}. Removing it only deletes the jar's own history; nothing is added to or taken from your expenses.${connected && !sample ? '\nIt is also removed from your Google Sheet.' : ''}`,
+      accept: 'Delete jar',
+      onAccept: () => {
+        const before = jarsRef.current;
+        const index = before.findIndex((j) => j.id === jar.id);
+        if (index < 0) return;
+        saveJars(before.filter((j) => j.id !== jar.id));
+        if (!sample) sync.delJar(jar.id);
+        setJarOpen(false);
+        setDetailOpen(false);
+        const wasSample = sample;
+        notify('Jar removed.' + (sample ? ' · sample only' : ''), undefined, () => {
+          if (wasSample !== sampleRef.current) return;
+          const now = jarsRef.current;
+          if (now.some((j) => j.id === jar.id)) return;
+          const next = [...now];
+          next.splice(Math.min(index, next.length), 0, jar);
+          saveJars(next);
+          if (!sampleRef.current) sheetJar(jar);
+          notify('Jar restored.');
+        });
+      },
+    });
+  };
+  const saveMove = (input: MoveInput): string | void => {
+    const jar = detailJar;
+    if (!jar) return 'That jar is no longer here.';
+    const move: JarMove = { id: input.id ?? uid(), date: input.date, amount: round(input.kind === 'spend' ? -input.amount : input.amount), note: input.note };
+    const r = withMove(jar, move);
+    if (!r.jar) return r.error;
+    saveJars(jars.map((j) => (j.id === jar.id ? r.jar : j)));
+    if (!sample) sync.putJarMove(jar.id, move);
+    setMoveOpen(false);
+    const reached = !goalReached(jar) && goalReached(r.jar);
+    if (move.amount > 0) setJarFx({ id: jar.id, n: Date.now() });
+    if (reached) celebrate();
+    notify(
+      reached ? `${jar.name}: goal reached! 🎉` : input.id ? 'Changes saved' : move.amount > 0 ? 'Coins in the jar 🪙' : 'Spent from the jar',
+      `${jar.name} now holds ${rm(balance(r.jar))}.` + suffix,
+    );
+  };
+  const deleteMove = (move: JarMove): string | void => {
+    const jar = detailJar;
+    if (!jar) return;
+    const r = withoutMove(jar, move.id);
+    if (!r.jar) return r.error;
+    saveJars(jars.map((j) => (j.id === jar.id ? r.jar : j)));
+    if (!sample) sync.delJarMove(move.id);
+    setMoveOpen(false);
+    const wasSample = sample;
+    notify('Move removed.' + (sample ? ' · sample only' : ''), undefined, () => {
+      if (wasSample !== sampleRef.current) return;
+      const cur = jarsRef.current.find((j) => j.id === jar.id);
+      const back = cur && withMove(cur, move);
+      if (!cur || !back?.jar) { notify(back?.error ?? 'That jar is gone.'); return; }
+      saveJars(jarsRef.current.map((j) => (j.id === jar.id ? back.jar : j)));
+      if (!sampleRef.current) sync.putJarMove(jar.id, move);
+      notify('Move restored.');
+    });
   };
 
   // The monthly limit is a preference: on this device only (never the Sheet), and in memory only in sample mode.
@@ -617,13 +753,15 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
             onEditFund={openFund}
             onDeleteFund={askDeleteFund}
           />
+        ) : page === 'jars' ? (
+          <JarsView jars={jars} pinned={pinnedJar} drop={jarFx} onOpen={openJar} onNew={openNewJar} />
         ) : (
           <InsightsView entries={entries} month={month} now={now} hideAmounts={hideAmounts} onMonth={setMonth} onBack={() => setPage('home')} onCategory={(k) => openCategory(k, 'all')} />
         )}
       </main>
 
       {toast && (
-        <div className="b-toast" role="status" aria-live="polite" key={toast.id}>
+        <div className={`b-toast${detailOpen ? ' jr-above' : ''}`} role="status" aria-live="polite" key={toast.id}>
           <span><b>{toast.text}</b>{toast.detail && <small>{toast.detail}</small>}</span>
           {toast.undo && <button onClick={() => { toast.undo?.(); }}>Undo</button>}
         </div>
@@ -633,9 +771,9 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
       <Confetti fire={animate ? confetti : 0} />
 
       <section className="quick budget-quick">
-        <button className="cup cup-custom budget-add" onClick={openAdd} aria-haspopup="dialog" disabled={store.state.dataBlocked && !sample}>
+        <button className="cup cup-custom budget-add" onClick={page === 'jars' ? openNewJar : openAdd} aria-haspopup="dialog" disabled={page !== 'jars' && store.state.dataBlocked && !sample}>
           <span className="plus" aria-hidden="true">＋</span>
-          <span>Add expense</span>
+          <span>{page === 'jars' ? 'New jar' : 'Add expense'}</span>
         </button>
       </section>
 
@@ -672,6 +810,14 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
       <PaySheet open={qrSheet === 'pay'} onClose={() => setQrSheet(null)} codes={codes} where={qrWhere(snap.connected, snap.qr)} onOpen={showQr} onEdit={showQrForm} onAdd={() => showQrForm(null)} />
       <QrViewSheet open={qrSheet === 'view'} onClose={() => setQrSheet(null)} code={qrCode} onSave={(q) => { void saveQrImageNow(q); }} onLog={logOrder} onEdit={(q) => showQrForm(q.id)} />
       <QrFormSheet open={qrSheet === 'form'} onClose={() => setQrSheet(null)} code={qrCode} onSave={saveQr} onDelete={askDeleteQr} />
+      <JarDetailSheet
+        open={detailOpen} onClose={() => setDetailOpen(false)} jar={detailJar} jars={jars} drop={jarFx}
+        onAdd={() => openMove('add', null)} onSpend={() => openMove('spend', null)}
+        onEdit={() => { setJarEditing(detailJar); setJarOpen(true); }}
+        pinned={!!detailJar && pinnedJar?.id === detailJar.id} onPin={() => { if (detailJar) togglePin(detailJar); }} onMove={(m) => openMove(m.amount < 0 ? 'spend' : 'add', m)}
+      />
+      <JarSheet open={jarOpen} onClose={() => setJarOpen(false)} jar={jarEditing} sample={sample} onSave={saveJar} onDelete={askDeleteJar} />
+      <JarMoveSheet open={moveOpen} onClose={() => setMoveOpen(false)} jar={detailJar} move={moveEditing} kind={moveKind} today={dayKeyOf(new Date())} sample={sample} onSave={saveMove} onDelete={deleteMove} />
       <ConfirmSheet open={confirmOpen} confirm={confirm} onClose={() => setConfirmOpen(false)} />
       <PanelSheet open={questsOpen} onClose={() => setQuestsOpen(false)} label="Quests">
         <QuestsCard
