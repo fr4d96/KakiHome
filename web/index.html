@@ -36,6 +36,12 @@
     <script>
       // Safety net: never leave the splash up more than 2.5s, even if the app stalls.
       setTimeout(function () { var s = document.getElementById('splash'); if (s) s.remove(); }, 2500);
+      // The app's code couldn't be downloaded (offline, or KakiHome is down): show the offline screen, not a blank page.
+      // A capture listener, because Vite rewrites the entry <script> tag in builds and drops an onerror attribute.
+      window.addEventListener('error', function (e) {
+        var t = e.target;
+        if (t && t.tagName === 'SCRIPT' && t.type === 'module') location.replace('/offline.html');
+      }, true);
     </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>

@@ -1,6 +1,7 @@
 /* Mizu service worker: offline app shell + Web Push reminders. */
-const CACHE = 'mizu-v5'; // v5: KakiHome 2.0.0 (new index.html with the splash). v4: drop Vite dev-server modules (/src, /@vite …) that older workers cached on localhost
-const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png?v=3', '/icons/apple-touch-icon.png?v=3'];
+const CACHE = 'mizu-v6'; // v6: the offline screen (/offline.html). v5: KakiHome 2.0.0 (new index.html with the splash). v4: drop Vite dev-server modules (/src, /@vite …) that older workers cached on localhost
+const OFFLINE = '/offline.html';
+const SHELL = ['/', OFFLINE, '/manifest.webmanifest', '/icons/icon-192.png?v=3', '/icons/apple-touch-icon.png?v=3'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -25,16 +26,22 @@ self.addEventListener('fetch', (e) => {
   if (url.pathname === '/version.json') return; // the update check must always see the live server's build
   if (url.searchParams.has('import') || url.searchParams.has('t')) return; // Vite-rewritten files, e.g. /package.json?import
 
-  // Pages: network first so updates show up, cache as fallback when offline.
+  // Pages: network first so updates show up. When the server can't be reached (no network, or a proxy answering
+  // 5xx because KakiHome is down), fall back to the cached app, and failing that to the offline screen.
   if (req.mode === 'navigate') {
+    const isOffline = url.pathname === OFFLINE;
     e.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put('/', copy));
+          if (res.status >= 500) throw new Error(`server ${res.status}`);
+          // Only a good copy of the app goes in the cache: never the offline screen or an error page.
+          if (res.ok && !isOffline) {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => c.put('/', copy));
+          }
           return res;
         })
-        .catch(() => caches.match('/')),
+        .catch(async () => (!isOffline && (await caches.match('/'))) || (await caches.match(OFFLINE)) || Response.error()),
     );
     return;
   }

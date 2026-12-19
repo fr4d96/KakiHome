@@ -5,8 +5,14 @@ import { UpdatePrompt } from './components/UpdatePrompt';
 import { activeHome, isFirstRun, setLast, useHome, type HomeName } from './lib/home';
 import { dayKey, inUnit, parseState, readSaved, totalFor, unitLabel } from './lib/store';
 
-// KakiBudget is its own chunk: the water screen's bundle does not grow.
-const BudgetHome = lazy(() => import('./budget/BudgetHome'));
+// KakiBudget is its own chunk: the water screen's bundle does not grow. If that chunk can't be downloaded (opened
+// offline before it was ever cached), show the offline screen rather than a blank page.
+const BudgetHome = lazy(() =>
+  import('./budget/BudgetHome').catch(() => {
+    location.replace('/offline.html');
+    return new Promise<never>(() => {}); // keep the loading screen up while the page changes
+  }),
+);
 
 const BUDGET_THEME = '#0f6e56';
 

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#3346d3" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>KakiHome · Offline</title>
+    <!--
+      Shown when KakiHome can't be reached and the app itself can't load: the service worker serves it for a page
+      load that fails with no cached app, and index.html / Shell.tsx send the app here when its code fails to download.
+      Everything is inline (no font, no script, no image files) so it works from the cache alone.
+    -->
+    <style>
+      :root { --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); color-scheme: dark; }
+      * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+      html, body { margin: 0; min-height: 100vh; min-height: 100dvh; background: #1c1a6b; }
+      body {
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center;
+        /* Bottom keeps the button above iOS 26's ~60pt blur at the foot of an installed web app. */
+        padding: calc(var(--sat) + 24px) 28px max(calc(var(--sab) + 30px), 24px);
+        background: radial-gradient(rgba(255, 255, 255, 0.07) 1.5px, transparent 1.6px) 0 0 / 22px 22px,
+          linear-gradient(135deg, #3346d3 0%, #0f6e56 100%) #3346d3;
+        color: #f4f7ff; font-family: ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; overscroll-behavior: none;
+      }
+      .cloud { width: 120px; height: 120px; margin-bottom: 6px; animation: bob 3.2s ease-in-out infinite; }
+      h1 { margin: 0; font-size: 1.75rem; font-weight: 700; line-height: 1.15; color: #fff;
+        -webkit-text-stroke: 2px #1b1653; paint-order: stroke fill; text-shadow: 0 4px 0 #1b1653; }
+      p { margin: 0; max-width: 300px; font-size: 1rem; line-height: 1.45; color: #dfe5ff; }
+      button {
+        margin-top: 14px; min-width: 200px; min-height: 52px; padding: 0 28px; border: 0; border-radius: 999px;
+        font: inherit; font-size: 1.1rem; font-weight: 700; color: #1b1653; cursor: pointer;
+        background: #5ef2c2; box-shadow: 0 5px 0 #1b1653; transition: transform 0.08s, box-shadow 0.08s;
+        display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+      }
+      button:active { transform: translateY(4px); box-shadow: 0 1px 0 #1b1653; }
+      button[disabled] { opacity: 0.85; cursor: default; }
+      .spin { display: none; width: 18px; height: 18px; border: 3px solid rgba(27, 22, 83, 0.25); border-top-color: #1b1653;
+        border-radius: 50%; animation: spin 0.8s linear infinite; }
+      button[disabled] .spin { display: inline-block; }
+      .status { min-height: 1.45em; font-size: 0.9rem; color: #ffd23f; }
+      .status.shake { animation: shake 0.35s; }
+      @keyframes bob { 50% { transform: translateY(-6px); } }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+      @media (prefers-reduced-motion: reduce) { .cloud, .status.shake { animation: none; } }
+    </style>
+  </head>
+  <body>
+    <svg class="cloud" viewBox="0 0 120 120" aria-hidden="true">
+      <circle cx="60" cy="60" r="56" fill="rgba(255,255,255,0.1)" />
+      <path d="M38 78h46a16 16 0 0 0 0-32 22 22 0 0 0-42-4 18 18 0 0 0-4 36z" fill="#f4f7ff" stroke="#1b1653" stroke-width="4" stroke-linejoin="round" />
+      <path d="M50 58l20 16M70 58L50 74" stroke="#ff8f7d" stroke-width="5" stroke-linecap="round" />
+    </svg>
+    <h1>Can't reach KakiHome</h1>
+    <p>Check your Wi‑Fi or mobile data, then try again. Your water and money records are safe on this phone.</p>
+    <button id="retry" type="button"><span class="spin" aria-hidden="true"></span><span id="label">Try again</span></button>
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+    <script>
+      (function () {
+        var btn = document.getElementById('retry');
+        var label = document.getElementById('label');
+        var status = document.getElementById('status');
+        var busy = false;
+
+        // Back into the app: this page was either served in place of the app's own URL (reload it) or reached
+        // directly as /offline.html (go to the home page).
+        function enter() {
+          if (location.pathname === '/offline.html') location.replace('/');
+          else location.reload();
+        }
+
+        // /version.json is never cached by the service worker, so a reply means the server really is back.
+        function reachable() {
+          var ctl = 'AbortController' in window ? new AbortController() : null;
+          var t = setTimeout(function () { if (ctl) ctl.abort(); }, 6000);
+          return fetch('/version.json?t=' + Date.now(), { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+            .then(function (r) { return r.ok; }, function () { return false; })
+            .then(function (ok) { clearTimeout(t); return ok; });
+        }
+
+        function retry(quiet) {
+          if (busy) return;
+          busy = true;
+          btn.disabled = true;
+          label.textContent = 'Connecting…';
+          if (!quiet) status.textContent = '';
+          reachable().then(function (ok) {
+            if (ok) { label.textContent = 'Connected!'; enter(); return; }
+            busy = false;
+            btn.disabled = false;
+            label.textContent = 'Try again';
+            if (quiet) return;
+            status.textContent = "Still can't connect. Try again in a moment.";
+            status.classList.remove('shake');
+            void status.offsetWidth; // restart the shake
+            status.classList.add('shake');
+          });
+        }
+
+        btn.addEventListener('click', function () { retry(false); });
+        // Come back on our own when the connection returns or the app is reopened.
+        window.addEventListener('online', function () { retry(true); });
+        document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') retry(true); });
+      })();
+    </script>
+  </body>
+</html>
