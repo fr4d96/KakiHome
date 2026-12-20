@@ -6,7 +6,7 @@ import { isIOS, isStandalone, isTauri, sendTest } from '../lib/reminders';
 import { PET_NAME_MAX, cleanPetName, petInfo, petName } from '../lib/pets';
 import { PetPicker } from './PetPicker';
 import { playSfx } from '../lib/sound';
-import { buildLabel } from '../lib/update';
+import { UpdateCheck } from './UpdateCheck';
 import { SheetTop } from './SheetTop';
 
 type Props = {
@@ -329,7 +329,7 @@ export function SettingsSheet({ open, settings, onClose, onChange, onToggleRemin
           <p className="set-foot">{backupMsg ?? 'Your history lives only on this device. Save a backup to move it or keep it safe.'}</p>
         </section>
 
-        <p className="set-foot app-build">{buildLabel}</p>
+        <UpdateCheck className="app-build" />
 
         <input
           ref={fileRef}

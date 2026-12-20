@@ -752,7 +752,22 @@ html, body { position: fixed; inset: 0; overflow: hidden; overscroll-behavior: n
 .row-btn:active { background: rgba(255, 255, 255, 0.08); }
 .row-danger { color: #ff9d92; }
 .set-foot { margin: 8px 6px 0; font-size: 0.8rem; line-height: 1.4; color: var(--muted); }
-.app-build, .b-build { margin: 18px 0 4px; text-align: center; font-size: 0.75rem; font-weight: 700; opacity: 0.6; font-variant-numeric: tabular-nums; }
+.app-build, .b-build { margin: 18px 0 4px; text-align: center; }
+/* Foot of Settings: the build this phone runs, and a button to look for a newer one now (components/UpdateCheck). */
+.upd-build { margin: 0; font-size: 0.75rem; font-weight: 700; opacity: 0.6; font-variant-numeric: tabular-nums; }
+.upd-btn {
+  margin-top: 10px; min-height: 44px; padding: 0 20px; border-radius: 99px; font-weight: 800; font-size: 0.9rem; color: #fff;
+  background: rgba(255, 255, 255, 0.14); border: 1.5px solid rgba(255, 255, 255, 0.35); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  transition: transform 0.12s;
+}
+.upd-btn:active:not(:disabled) { transform: scale(0.95); }
+.upd-btn:disabled { opacity: 0.6; }
+.upd-btn.upd-go { color: var(--ink); background: var(--sun); border-color: rgba(255, 255, 255, 0.7); }
+.upd-note { margin: 8px 12px 0; min-height: 1.2em; font-size: 0.8rem; line-height: 1.35; opacity: 0.85; }
+/* KakiBudget's Settings sits on a cream card: there the button takes the app's chunky ink style instead of white glass. */
+.b-build .upd-btn { color: var(--ink); background: #fff; border: 2px solid var(--ink); box-shadow: 0 3px 0 var(--ink); }
+.b-build .upd-btn:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
+.b-build .upd-btn.upd-go { background: var(--sun); }
 .set-card .cups-edit input { width: 58px; }
 .set-card .stepper { gap: 10px; }
 .set-card .stepper strong { min-width: 74px; text-align: center; }
