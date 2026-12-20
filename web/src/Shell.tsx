@@ -14,9 +14,6 @@ const BudgetHome = lazy(() =>
   }),
 );
 
-const BUDGET_THEME = '#0f6e56';
-/** KakiMizu's colour, as in index.html and the manifest. index.html may already have switched the tag to green. */
-const WATER_THEME = '#3346d3';
 
 /** "1,250 / 2,000 ml" for the title menu while the budget home is showing. */
 function waterSummary(): string {
@@ -54,16 +51,13 @@ function Homes() {
   const [budgetSummary, setBudgetSummary] = useState('');
   const [budgetCoins, setBudgetCoins] = useState(0);
 
-  // Page colours: a green page and status bar on the budget home, restored on water.
+  // Page colours: a green page on the budget home, restored on water. The status bar stays one dark colour (index.html).
   useEffect(() => {
     const root = document.documentElement;
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (view === 'budget') {
       root.dataset.home = 'budget';
-      if (meta) meta.content = BUDGET_THEME;
     } else {
       delete root.dataset.home;
-      if (meta) meta.content = WATER_THEME;
     }
   }, [view]);
 

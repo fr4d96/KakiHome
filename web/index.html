@@ -3,25 +3,23 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
-    <meta name="theme-color" content="#3346d3" />
+    <meta name="theme-color" content="#1c1a18" />
     <script>
-      // The status bar colour, chosen before anything paints: iOS reads theme-color for an installed app's status bar
-      // once, at launch, and ignores the later change Shell.tsx makes. So pick the home that will open (lib/home.ts:
-      // HOME_KEY, or a #budget link) now and colour it green for KakiBudget. Shell.tsx keeps it in step when you switch.
+      // One dark status bar for both homes (#1c1a18, KakiNotes' dark): an installed iPhone app keeps the colour from
+      // when it was added to the Home Screen, so it can't follow the home. This only marks the KakiBudget home early.
       (function () {
         try {
           var raw = localStorage.getItem('kakicare.home.v1');
           var budget = /^#\/?budget/.test(location.hash) || (raw ? JSON.parse(raw).last === 'budget' : false);
           if (!budget) return;
-          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0f6e56');
           document.documentElement.dataset.home = 'budget';
-        } catch (e) { /* no storage: the default blue */ }
+        } catch (e) { /* no storage: open on KakiMizu */ }
       })();
     </script>
     <meta name="description" content="KakiHome — drink enough water with Mizu, a friendly sea-dragon, and keep track of your money." />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <!-- "default", like KakiNotes: the status bar takes theme-color (Shell.tsx sets it per home). "black-translucent"
+    <!-- "default", like KakiNotes: the status bar takes theme-color, one dark colour for both homes. "black-translucent"
          hit a WebKit bug in the installed iPhone app: the window lost the status bar's height (62pt) at the bottom,
          and nothing, not even a fixed sheet, could draw there. -->
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
