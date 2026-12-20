@@ -26,7 +26,7 @@ function screenLine(): string {
   const vv = window.visualViewport;
   const style = document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-status-bar-style"]')?.content ?? '-';
   const sa = matchMedia('(display-mode: standalone)').matches ? 'app' : 'web';
-  return `screen ${screen.width}x${screen.height} · win ${innerWidth}x${innerHeight} · vv ${vv ? Math.round(vv.height) : '-'} · doc ${document.documentElement.clientHeight} · fixed ${fixed} · vh ${vh} · insets ${sat}/${sab} · ${style} · ${sa}`;
+  return `screen ${screen.width}x${screen.height} · win ${innerWidth}x${innerHeight} · vv ${vv ? Math.round(vv.height) : '-'} · doc ${document.documentElement.clientHeight} · fixed ${fixed} · vh ${vh} · insets ${sat}/${sab} · ${style} · ${sa}${document.documentElement.classList.contains('vp-cut') ? ' · cut' : ''}`;
 }
 
 export function UpdateCheck({ className }: { className: string }) {

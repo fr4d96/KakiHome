@@ -20,6 +20,9 @@
   --sar: env(safe-area-inset-right, 0px);
   color-scheme: dark;
 }
+/* The installed iPhone app's window stops above the home indicator (main.tsx, lib/viewport): the bottom inset
+   is off the window, so nothing should leave room for it. */
+html.vp-cut { --sab: 0px; }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { background: var(--bg2); min-height: 100%; }

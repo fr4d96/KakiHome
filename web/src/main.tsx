@@ -7,19 +7,25 @@ import '@fontsource/fredoka/latin-600.css';
 import '@fontsource/fredoka/latin-700.css';
 import './styles.css';
 import { isIOS, isStandalone, registerServiceWorker } from './lib/reminders';
+import { fitViewport } from './lib/viewport';
 
-// The real screen height, as --app-h. In an installed iPhone app 100vh/100dvh can come out
-// shorter than the screen (status bar and home-indicator insets left out), which shrank the
-// orb and left a gap at the bottom. There, screen.width/height is the whole display (iOS
-// reports it in portrait), so use that; everywhere else innerHeight is right.
+// The window's real height, as --app-h, and a vp-cut class when an installed iPhone app's window
+// stops above the screen's bottom edge (see lib/viewport). Never the screen height: on iOS 26 the
+// window can be shorter than the screen, and anything taller than the window gets cut off.
+function insetTop(): number {
+  const el = document.createElement('div');
+  el.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;padding-top:env(safe-area-inset-top)';
+  document.body.appendChild(el);
+  const v = parseFloat(getComputedStyle(el).paddingTop) || 0;
+  el.remove();
+  return v;
+}
 function setAppHeight() {
-  let h = window.innerHeight;
-  if (isIOS() && isStandalone()) {
-    const portrait = window.matchMedia('(orientation: portrait)').matches;
-    const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
-    h = Math.max(h, full);
-  }
-  document.documentElement.style.setProperty('--app-h', `${h}px`);
+  const portrait = window.matchMedia('(orientation: portrait)').matches;
+  const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+  const fit = fitViewport({ inner: window.innerHeight, full, insetTop: insetTop(), iosApp: isIOS() && isStandalone() });
+  document.documentElement.style.setProperty('--app-h', `${fit.height}px`);
+  document.documentElement.classList.toggle('vp-cut', fit.bottomCut);
 }
 setAppHeight();
 window.addEventListener('resize', setAppHeight);
