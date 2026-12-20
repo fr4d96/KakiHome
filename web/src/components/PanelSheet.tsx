@@ -1,5 +1,6 @@
 import { useRef, type ReactNode } from 'react';
 import { useSheetDrag } from '../lib/useSheetDrag';
+import { SheetTop } from './SheetTop';
 
 type Props = { open: boolean; onClose: () => void; label: string; children: ReactNode };
 
@@ -11,7 +12,7 @@ export function PanelSheet({ open, onClose, label, children }: Props) {
     <div className={`sheet-wrap ${open ? 'open' : ''}`} aria-hidden={!open}>
       <div className="sheet-backdrop" onClick={onClose} />
       <div className="sheet panel-sheet" ref={ref} role="dialog" aria-label={label}>
-        <div className="sheet-handle" />
+        <SheetTop onClose={onClose} />
         {children}
       </div>
     </div>

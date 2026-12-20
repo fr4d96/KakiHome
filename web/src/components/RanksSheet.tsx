@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { useSheetDrag } from '../lib/useSheetDrag';
 import { RANKS, xpForLevel } from '../lib/game';
+import { SheetTop } from './SheetTop';
 
 const ICONS: Record<string, string> = {
   Puddle: '💧',
@@ -25,7 +26,7 @@ export function RanksSheet({ open, onClose, level, xp }: Props) {
     <div className={`sheet-wrap ${open ? 'open' : ''}`} aria-hidden={!open}>
       <div className="sheet-backdrop" onClick={onClose} />
       <div className="sheet game-sheet" ref={sheetRef} role="dialog" aria-label="Ranks">
-        <div className="sheet-handle" />
+        <SheetTop onClose={onClose} />
         <div className="game-sheet-head">
           <h2>🌊 Ranks</h2>
           <span className="coin-pill">Lv {level}</span>

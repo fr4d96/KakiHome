@@ -19,6 +19,7 @@ import {
 } from '../lib/shop';
 import type { PetId } from '../lib/pets';
 import { playSfx } from '../lib/sound';
+import { SheetTop } from './SheetTop';
 
 type Props = {
   open: boolean;
@@ -102,7 +103,7 @@ export function ShopSheet({ open, onClose, shop, pet, name, level, earned, onCha
     <div className={`sheet-wrap ${open ? 'open' : ''}`} aria-hidden={!open}>
       <div className="sheet-backdrop" onClick={onClose} />
       <div className="sheet game-sheet" ref={sheetRef} role="dialog" aria-label="Shop">
-        <div className="sheet-handle" />
+        <SheetTop onClose={onClose} />
         <div className="game-sheet-head">
           <h2>🛍️ Shop</h2>
           <span className="coin-pill" aria-label={`${coins} coins`}>

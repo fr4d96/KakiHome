@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { useSheetDrag } from '../lib/useSheetDrag';
 import { LEVEL_COINS, QUEST_COINS, type Badge } from '../lib/achievements';
 import { Coin } from './ShopSheet';
+import { SheetTop } from './SheetTop';
 
 type Props = { open: boolean; onClose: () => void; badges: Badge[]; coins: number };
 
@@ -16,7 +17,7 @@ export function AchievementsSheet({ open, onClose, badges, coins }: Props) {
     <div className={`sheet-wrap ${open ? 'open' : ''}`} aria-hidden={!open}>
       <div className="sheet-backdrop" onClick={onClose} />
       <div className="sheet game-sheet" ref={sheetRef} role="dialog" aria-label="Achievements">
-        <div className="sheet-handle" />
+        <SheetTop onClose={onClose} />
         <div className="game-sheet-head">
           <h2>🏆 Achievements</h2>
           <span className="coin-pill">

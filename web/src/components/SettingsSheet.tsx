@@ -7,6 +7,7 @@ import { PET_NAME_MAX, cleanPetName, petInfo, petName } from '../lib/pets';
 import { PetPicker } from './PetPicker';
 import { playSfx } from '../lib/sound';
 import { buildLabel } from '../lib/update';
+import { SheetTop } from './SheetTop';
 
 type Props = {
   open: boolean;
@@ -134,7 +135,7 @@ export function SettingsSheet({ open, settings, onClose, onChange, onToggleRemin
     <div className={`sheet-wrap ${open ? 'open' : ''}`} aria-hidden={!open}>
       <div className="sheet-backdrop" onClick={requestClose} />
       <div className="sheet settings-sheet" ref={sheetRef} role="dialog" aria-label="Settings">
-        <div className="sheet-handle" />
+        <SheetTop onClose={requestClose} />
         <h2>Settings</h2>
 
         <section className="set-group">

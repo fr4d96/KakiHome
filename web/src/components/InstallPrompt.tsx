@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { isStandalone } from '../lib/reminders';
 import { dismissInstall, dismissedThisVisit, installMode, installNow, newVisitAfter, onInstallChange, forcedMode, type InstallMode } from '../lib/install';
+import { SheetTop } from './SheetTop';
 
 /**
  * "Add KakiHome to your Home Screen?" sheet, shown to visitors who opened the site in a browser.
@@ -87,7 +88,7 @@ export function InstallPrompt({ hold = false, name = 'Mizu' }: { hold?: boolean;
     <div className={`sheet-wrap install ${open ? 'open' : ''}`} aria-hidden={!open}>
       <div className="sheet-backdrop" onClick={notNow} />
       <div className="sheet" role="dialog" aria-label="Add KakiHome to your Home Screen">
-        <div className="sheet-handle" />
+        <SheetTop onClose={notNow} />
         <div className="install-head">
           <img src="/icons/icon-192.png?v=2" alt="" width={64} height={64} />
           <div>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { applyUpdate, currentVersion, watchForUpdates, type RemoteVersion } from '../lib/update';
+import { SheetTop } from './SheetTop';
 
 /**
  * "A new version is ready" sheet. Shown on both homes once the background check (lib/update) finds a newer build.
@@ -22,7 +23,7 @@ export function UpdatePrompt() {
     <div className={`sheet-wrap install update ${open ? 'open' : ''}`} aria-hidden={!open}>
       <div className="sheet-backdrop" onClick={() => setOpen(false)} />
       <div className="sheet" role="dialog" aria-label="New version available">
-        <div className="sheet-handle" />
+        <SheetTop onClose={() => setOpen(false)} />
         <div className="install-head">
           <img src="/icons/icon-192.png?v=3" alt="" width={64} height={64} />
           <div>
