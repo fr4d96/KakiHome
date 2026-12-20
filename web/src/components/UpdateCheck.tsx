@@ -9,6 +9,26 @@ type State = { kind: 'idle' } | { kind: 'checking' } | { kind: 'latest' } | { ki
  * nobody has to wait for the background check (lib/update). When there is one, the same button loads it.
  * The desktop app ships its files inside the app, so it only shows the build there.
  */
+/** One line of screen measurements, so a screenshot of Settings shows how the phone sizes the app. */
+function screenLine(): string {
+  const probe = (css: string) => {
+    const el = document.createElement('div');
+    el.style.cssText = `position:fixed;left:0;width:0;visibility:hidden;pointer-events:none;box-sizing:content-box;${css}`;
+    document.body.appendChild(el);
+    const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    el.remove();
+    return { r, cs };
+  };
+  const fixed = Math.round(probe('top:0;bottom:0').r.bottom);
+  const vh = Math.round(probe('top:0;height:100vh').r.height);
+  const ins = probe('top:0;height:0;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)').cs;
+  const sat = parseFloat(ins.paddingTop), sab = parseFloat(ins.paddingBottom);
+  const vv = window.visualViewport;
+  const style = document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-status-bar-style"]')?.content ?? '-';
+  const sa = matchMedia('(display-mode: standalone)').matches ? 'app' : 'web';
+  return `screen ${screen.width}x${screen.height} · win ${innerWidth}x${innerHeight} · vv ${vv ? Math.round(vv.height) : '-'} · doc ${document.documentElement.clientHeight} · fixed ${fixed} · vh ${vh} · insets ${sat}/${sab} · ${style} · ${sa}`;
+}
+
 export function UpdateCheck({ className }: { className: string }) {
   const [state, setState] = useState<State>({ kind: 'idle' });
 
@@ -28,6 +48,7 @@ export function UpdateCheck({ className }: { className: string }) {
   return (
     <div className={`upd ${className}`}>
       <p className="upd-build">{buildLabel}</p>
+      <p className="upd-diag">{screenLine()}</p>
       {!isTauri && (
         <>
           {state.kind === 'ready' || state.kind === 'updating' ? (
