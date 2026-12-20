@@ -15,6 +15,8 @@ const BudgetHome = lazy(() =>
 );
 
 const BUDGET_THEME = '#0f6e56';
+/** KakiMizu's colour, as in index.html and the manifest. index.html may already have switched the tag to green. */
+const WATER_THEME = '#3346d3';
 
 /** "1,250 / 2,000 ml" for the title menu while the budget home is showing. */
 function waterSummary(): string {
@@ -58,13 +60,10 @@ function Homes() {
     const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (view === 'budget') {
       root.dataset.home = 'budget';
-      if (meta) {
-        meta.dataset.water ??= meta.content;
-        meta.content = BUDGET_THEME;
-      }
+      if (meta) meta.content = BUDGET_THEME;
     } else {
       delete root.dataset.home;
-      if (meta?.dataset.water) meta.content = meta.dataset.water;
+      if (meta) meta.content = WATER_THEME;
     }
   }, [view]);
 
