@@ -7,7 +7,10 @@
     <meta name="description" content="KakiHome — drink enough water with Mizu, a friendly sea-dragon, and keep track of your money." />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- "default", like KakiNotes: the status bar takes theme-color (Shell.tsx sets it per home). "black-translucent"
+         hit a WebKit bug in the installed iPhone app: the window lost the status bar's height (62pt) at the bottom,
+         and nothing, not even a fixed sheet, could draw there. -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="KakiHome" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=3" />
