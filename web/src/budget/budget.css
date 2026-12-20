@@ -148,7 +148,7 @@ li.b-row + li.b-row { border-top: 1px solid rgba(27, 22, 83, 0.1); }
 /* toast: above the tab bar (68px) and the round Add button that rises 14px over it */
 .b-toast {
   position: fixed; z-index: 65; left: 50%; translate: -50% 0; width: min(440px, calc(100vw - 36px));
-  bottom: calc(max(calc(var(--sab) + 30px), 20px) + 68px + 14px + 14px);
+  bottom: calc(var(--b-pad) + 68px + 14px + 14px);
   display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px 10px 16px; border-radius: 16px;
   background: var(--ink); color: var(--paper); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); animation: b-toast-in 0.4s var(--spring);
 }
@@ -439,18 +439,23 @@ textarea.b-input { display: block; resize: none; }
 .b-mini-sum .b-plan-btn { margin: -12px -4px -12px 8px; }
 .b-histhead .b-link { color: var(--paper); opacity: 0.9; }
 
+/* KakiBudget's tab bar sits low, like KakiNotes': its bottom edge about 24pt above the screen edge on an iPhone (10pt
+   inside the home indicator's safe area, still clear of the indicator itself), and at least 14px on screens with none.
+   The user chose this over the usual --sab + 30px; only this home does it. */
+.app.budget-app { --b-pad: max(calc(var(--sab) - 10px), 14px); padding-bottom: var(--b-pad); }
 /* Bottom edge: no empty green band. The page scrolls all the way down to the screen edge, under the tab bar
    (which floats on top, still where the sip buttons sit on the water home, clear of the iOS 26 bottom blur).
    --b-under = tab bar height (68px, plus the 14px the round + rises, so 82px) + the .app bottom padding, so the list runs underneath both, and the last row
-   can still scroll up above the button. A soft green fade behind the button keeps rows from clashing with it. */
-.budget-app { --b-under: calc(82px + max(calc(var(--sab) + 30px), 20px)); }
+   can still scroll up above the button. A light green tint behind the bar softens the rows under it, but stays see-through
+   all the way down, so the page shows under and below the bar right to the screen edge. */
+.budget-app { --b-under: calc(82px + var(--b-pad)); }
 .budget-app > .budget-main { margin-bottom: calc(-1 * var(--b-under)); padding-bottom: calc(var(--b-under) + 16px); }
 .b-tabdock { position: relative; z-index: 2; flex: none; }
 .b-tabdock::before {
   content: ''; position: absolute; z-index: -1; pointer-events: none;
   left: calc(-1 * (var(--sal) + 18px)); right: calc(-1 * (var(--sar) + 18px));
-  top: -42px; bottom: calc(-1 * max(calc(var(--sab) + 30px), 20px) - 3px);
-  background: linear-gradient(rgba(10, 77, 61, 0), rgba(10, 77, 61, 0.9) 34px, #0a4d3d 70%);
+  top: -42px; bottom: calc(-1 * var(--b-pad) - 3px);
+  background: linear-gradient(rgba(10, 77, 61, 0), rgba(10, 77, 61, 0.45) 40%, rgba(10, 77, 61, 0.6));
 }
 
 /* ---- Game layer (lib/game.ts): month run, quests, report ---- */
