@@ -10,20 +10,41 @@ html[data-home='budget'] .app::before {
 html[data-home='budget'] .sheet { background: #0c5a46; }
 html[data-home='budget'] .sheet-handle { background: rgba(255, 255, 255, 0.35); }
 
-/* Layout: header and page row stay put, the page scrolls between them and the Add button, which sits where the
-   sip buttons sit on the water home (same .app bottom padding, so it clears the iOS 26 bottom blur). */
-.budget-nav { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
-.budget-nav .nav-label { font-size: 0.68rem; }
-.nav-btn.on { background: var(--sun); }
+/* Layout: the title row (title, Quests, QR, Settings, bug) stays put at the top, the page scrolls between it and the
+   tab bar at the bottom (Home, Activity, the round Add button, Jars, Plan). The bar sits where the sip buttons sit on
+   the water home (same .app bottom padding, so it clears the iOS 26 bottom blur). */
 .budget-app > .budget-main {
   flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
   margin-top: 16px; padding: 0 0 12px;
 }
 .budget-main::-webkit-scrollbar { display: none; }
-.budget-quick { grid-template-columns: 1fr; margin-top: 0; }
-.budget-add { flex-direction: row; justify-content: center; align-items: center; gap: 8px; min-height: 64px; padding: 8px 12px; font-size: 1.15rem; color: var(--ink); text-shadow: none; }
-.budget-add .plus { line-height: 1; font-size: 1.7rem; color: var(--ink); }
-.budget-add:disabled { filter: grayscale(0.8); opacity: 0.7; }
+/* The title row slides up out of the way while a page scrolls down, and back on the way up, so the page row and the page
+   get its room. It moves by its own height (--b-top-h, measured) plus the page row's 14px gap. Hidden, it is also inert
+   and invisible, so VoiceOver and taps skip it. Margin, not transform: the page below must take the room it leaves. */
+.budget-app > .top { transition: margin-top 0.28s cubic-bezier(0.3, 0.7, 0.2, 1), opacity 0.2s; }
+.budget-app.b-title-hidden > .top {
+  margin-top: calc(-1 * var(--b-top-h, 44px) - 14px); opacity: 0; visibility: hidden;
+  transition: margin-top 0.28s cubic-bezier(0.3, 0.7, 0.2, 1), opacity 0.16s, visibility 0s 0.28s;
+}
+
+/* Pull to refresh. The hook writes the pull distance (px) to --pull; the page content and the badge follow it with
+   transform only, so nothing re-lays out while the finger moves. The spring class is off while dragging (the page must
+   stick to the finger) and on when it lets go. The badge sits just above the top edge and slides in from under the header. */
+.budget-main { position: relative; }
+.budget-main.b-pull-on > :not(.b-pull) { transform: translateY(calc(var(--pull, 0) * 1px)); }
+.budget-main.b-pull-spring > :not(.b-pull), .budget-main.b-pull-spring > .b-pull .b-pull-badge { transition: transform 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.2), opacity 0.32s; }
+.b-pull { position: absolute; top: 0; left: 0; right: 0; height: 0; pointer-events: none; z-index: 2; }
+.b-pull-badge {
+  position: absolute; left: 50%; top: 0; display: flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; box-sizing: border-box; border-radius: 50%;
+  background: #fff; color: var(--ink); border: 2px solid var(--ink); box-shadow: 0 3px 0 var(--ink);
+  transform: translate(-50%, calc(var(--pull, 0) * 1px - 52px));
+  opacity: clamp(0, calc(var(--pull, 0) / 40), 1);
+}
+/* The icon winds round with the finger, then spins while the sync runs. */
+.b-pull-icon { display: block; transform: rotate(calc(var(--pull, 0) * 3deg)); }
+.b-pull-busy .b-pull-icon { animation: b-pull-turn 0.8s linear infinite; }
+@keyframes b-pull-turn { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 
 .amounts-hidden .sensitive { filter: blur(7px); user-select: none; }
 
@@ -124,10 +145,10 @@ li.b-row + li.b-row { border-top: 1px solid rgba(27, 22, 83, 0.1); }
 .b-soon p { margin: 6px 0 0; color: #5b5588; font-weight: 500; }
 .b-soon .b-soon-ico { font-size: 2.4rem; margin: 0 0 6px; }
 
-/* toast: above the Add button */
+/* toast: above the tab bar (68px) and the round Add button that rises 14px over it */
 .b-toast {
   position: fixed; z-index: 65; left: 50%; translate: -50% 0; width: min(440px, calc(100vw - 36px));
-  bottom: calc(max(calc(var(--sab) + 30px), 20px) + 64px + 6px + 24px);
+  bottom: calc(max(calc(var(--sab) + 30px), 20px) + 68px + 14px + 14px);
   display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px 10px 16px; border-radius: 16px;
   background: var(--ink); color: var(--paper); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); animation: b-toast-in 0.4s var(--spring);
 }
@@ -418,17 +439,17 @@ textarea.b-input { display: block; resize: none; }
 .b-mini-sum .b-plan-btn { margin: -12px -4px -12px 8px; }
 .b-histhead .b-link { color: var(--paper); opacity: 0.9; }
 
-/* Bottom edge: no empty green band. The page scrolls all the way down to the screen edge, under the Add button
+/* Bottom edge: no empty green band. The page scrolls all the way down to the screen edge, under the tab bar
    (which floats on top, still where the sip buttons sit on the water home, clear of the iOS 26 bottom blur).
-   --b-under = Add bar height (80px) + the .app bottom padding, so the list runs underneath both, and the last row
+   --b-under = tab bar height (68px, plus the 14px the round + rises, so 82px) + the .app bottom padding, so the list runs underneath both, and the last row
    can still scroll up above the button. A soft green fade behind the button keeps rows from clashing with it. */
-.budget-app { --b-under: calc(80px + max(calc(var(--sab) + 30px), 20px)); }
+.budget-app { --b-under: calc(82px + max(calc(var(--sab) + 30px), 20px)); }
 .budget-app > .budget-main { margin-bottom: calc(-1 * var(--b-under)); padding-bottom: calc(var(--b-under) + 16px); }
-.budget-quick { position: relative; z-index: 2; }
-.budget-quick::before {
+.b-tabdock { position: relative; z-index: 2; flex: none; }
+.b-tabdock::before {
   content: ''; position: absolute; z-index: -1; pointer-events: none;
   left: calc(-1 * (var(--sal) + 18px)); right: calc(-1 * (var(--sar) + 18px));
-  top: -28px; bottom: calc(-1 * max(calc(var(--sab) + 30px), 20px));
+  top: -42px; bottom: calc(-1 * max(calc(var(--sab) + 30px), 20px) - 3px);
   background: linear-gradient(rgba(10, 77, 61, 0), rgba(10, 77, 61, 0.9) 34px, #0a4d3d 70%);
 }
 
@@ -567,3 +588,95 @@ textarea.b-input { display: block; resize: none; }
 .b-cal-billtag.late { background: rgba(180, 83, 42, 0.14); color: #8c3a18; }
 .b-cal-billtag.paid { background: rgba(15, 110, 86, 0.14); color: #0b5543; }
 .b-cal-hint { text-align: center; margin-top: 12px; }
+
+/* Sheet-first setup guide and the banners that point to it */
+.b-gate-step { margin-top: 12px; padding: 12px; border: 2px solid var(--ink); border-radius: 14px; background: var(--paper-2); }
+.b-gate-step h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 1rem; }
+.b-gate-num { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; background: var(--ink); color: var(--paper); font-size: 0.8rem; }
+.b-gate-steps { margin: 6px 0 0; padding-left: 20px; font-size: 0.85rem; font-weight: 500; line-height: 1.4; }
+.b-gate-steps li + li { margin-top: 4px; }
+.b-gate-step .b-btn { width: 100%; margin-top: 10px; text-decoration: none; }
+.b-demo.b-gate-banner { background: #7a2112; color: #fff; }
+.b-demo.b-gate-banner i { background: #ffb0a2; }
+
+/* Bottom tab bar: dark liquid glass, the way iOS draws glass over a dark page. Faked without blur (backdrop-filter would make
+   the phone hot while the page scrolls under it): a deep green tint with a faint white wash, a hairline rim lit from above,
+   a soft sheen across the top half and a long soft shadow underneath. Labels are white, so they read on the dark glass.
+   The round + sits in the middle column and rises 14px over the top edge. The green fade belongs to .b-tabdock around it:
+   on the bar itself it would paint over the glass. The height stays 68px, because --b-under counts it. */
+.b-tabbar {
+  position: relative; box-sizing: border-box; height: 68px; padding: 6px;
+  display: grid; grid-template-columns: 1fr 1fr 64px 1fr 1fr; align-items: center; gap: 2px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.04) 60%, rgba(255, 255, 255, 0.07)), rgba(5, 38, 30, 0.78);
+  color: #fff; border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 34px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+    0 18px 34px -10px rgba(0, 0, 0, 0.55), 0 3px 8px rgba(0, 0, 0, 0.22);
+}
+.b-tabbar::after { /* the sheen: light caught across the top of the glass */
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: radial-gradient(90% 110% at 50% -20%, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 62%);
+}
+.b-tab {
+  position: relative; z-index: 1; min-height: 52px; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  border-radius: 26px; color: rgba(255, 255, 255, 0.62); background: transparent;
+  transition: transform 0.35s cubic-bezier(0.3, 1.6, 0.5, 1), color 0.2s;
+}
+.b-tab.on { color: var(--sun); }
+.b-tab:active { transform: scale(0.92); transition-duration: 0.1s; }
+.b-tab-ico { font-size: 1.3rem; line-height: 1; }
+.b-tab.on .b-tab-ico { animation: b-tab-pop 0.4s cubic-bezier(0.3, 1.4, 0.5, 1); }
+@keyframes b-tab-pop { 0% { transform: scale(1); } 45% { transform: scale(1.2); } 100% { transform: scale(1); } }
+.b-tab-label { font-size: 0.66rem; font-weight: 700; line-height: 1.1; letter-spacing: 0.01em; }
+/* The one bubble behind the active tab: a lighter drop of glass with its own lit rim. The outer span only travels
+   (transform, springy overshoot) and fades; the inner one squishes on every page change (it is re-keyed), so the two
+   transforms never fight. It does not move on first paint. */
+.b-tab-bubble { position: absolute; z-index: 0; left: 0; top: 7px; height: 52px; pointer-events: none; opacity: 0; }
+.b-tabbar.armed .b-tab-bubble { transition: transform 0.45s cubic-bezier(0.3, 1.5, 0.5, 1), width 0.3s, opacity 0.2s; }
+.b-tab-bubble-in {
+  display: block; width: 100%; height: 100%; border-radius: 26px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.1));
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 6px 14px -4px rgba(0, 0, 0, 0.35);
+  animation: b-bubble-squish 0.45s ease-out;
+}
+@keyframes b-bubble-squish { 0% { transform: scale(1, 1); } 35% { transform: scale(1.14, 0.9); } 70% { transform: scale(0.98, 1.04); } 100% { transform: scale(1, 1); } }
+/* The +: a drop of sun-yellow glass. A ring in the bar's own tint sets it into the glass, a soft gloss sits across its top.
+   56px plus the 4px ring is 64px, the width of its column, so the bubble next to it never touches the ring. */
+.b-add {
+  position: relative; top: -14px; justify-self: center; width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; z-index: 1;
+  background: linear-gradient(180deg, #ffe680, var(--sun) 48%, #f0ae00); color: var(--ink); border: 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), inset 0 -4px 8px rgba(150, 90, 0, 0.28),
+    0 0 0 3px rgba(5, 38, 30, 0.85), 0 0 0 4px rgba(255, 255, 255, 0.16), 0 12px 22px -4px rgba(0, 0, 0, 0.5);
+  transition: transform 0.35s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.b-add::before {
+  content: ''; position: absolute; top: 3px; left: 9px; right: 9px; height: 46%; border-radius: 50% 50% 45% 45% / 60% 60% 40% 40%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0)); pointer-events: none;
+}
+.b-add span { display: none; }
+.b-add::after { /* the + itself, drawn so it sits dead centre at any font size */
+  content: ''; position: relative; width: 22px; height: 22px;
+  background: linear-gradient(var(--ink), var(--ink)) center / 4px 100% no-repeat, linear-gradient(var(--ink), var(--ink)) center / 100% 4px no-repeat;
+  border-radius: 2px;
+}
+.b-add:active:not(:disabled) { transform: scale(0.9); transition-duration: 0.1s; }
+.b-add:disabled { opacity: 0.6; }
+
+/* Page switch: the new page slides in about 24px from the side of the tab you moved towards, with a fade. Pull to refresh
+   moves these same wrappers with `transform`, so this uses the separate `translate` property: the two add up and never
+   overwrite each other. The first render has class b-page-from-none, so it does not animate. */
+.b-page { display: block; }
+.budget-main > :first-child.b-page > :first-child { margin-top: 0; }
+.b-page-from-right { animation: b-page-from-right 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.1); }
+.b-page-from-left { animation: b-page-from-left 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.1); }
+@keyframes b-page-from-right { from { translate: 24px 0; opacity: 0; } to { translate: 0 0; opacity: 1; } }
+@keyframes b-page-from-left { from { translate: -24px 0; opacity: 0; } to { translate: 0 0; opacity: 1; } }
+
+/* Title row: Quests joins the three buttons, so the gap and the KakiBudget title get a little tighter to fit 366px. */
+.budget-app .top-actions { gap: 4px; }
+.budget-app .top .app-title { font-size: 1.3rem; }
+.b-quests-btn { position: relative; }
+.b-quests-badge {
+  position: absolute; top: -7px; right: -7px; padding: 1px 5px; border-radius: 99px; border: 2px solid var(--ink);
+  background: var(--sun); color: var(--ink); font-size: 0.6rem; font-weight: 900; line-height: 1.1; white-space: nowrap;
+}

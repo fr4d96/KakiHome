@@ -50,11 +50,13 @@ function load() {
     getSheetByName: (n: string) => sheets.get(n) ?? null,
     insertSheet: (n: string) => { const s = new FakeSheet(n); sheets.set(n, s); return s; },
     getSpreadsheetTimeZone: () => 'Asia/Kuala_Lumpur',
+    getId: () => 'sheet-1',
   };
+  const props = new Map<string, string>([['SECRET_KEY', KEY]]);
   let uuid = 0;
   const g = {
     SpreadsheetApp: { getActive: () => ss, flush: () => {}, getUi: () => { throw new Error('no UI'); } },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: () => KEY }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k: string) => props.get(k) ?? null, setProperty: (k: string, v: string) => { props.set(k, v); }, deleteProperty: (k: string) => { props.delete(k); } }) },
     LockService: { getScriptLock: () => ({ waitLock: () => {}, releaseLock: () => {} }) },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (text: string) => ({ text, setMimeType() { return this; } }) },
     Utilities: {
@@ -65,9 +67,10 @@ function load() {
       formatDate: (d: Date) => d.toISOString().slice(0, 10),
     },
   };
-  const doPost = new Function(...Object.keys(g), SOURCE + '\nreturn doPost;')(...Object.values(g)) as (e: unknown) => { text: string };
+  const script = new Function(...Object.keys(g), SOURCE + '\nreturn { doPost, showSecretKey };')(...Object.values(g)) as { doPost: (e: unknown) => { text: string }; showSecretKey: () => void };
+  const doPost = script.doPost;
   const post = (body: Record<string, unknown>) => JSON.parse(doPost({ postData: { contents: JSON.stringify({ key: KEY, ...body }) } }).text);
-  return { post, sheets };
+  return { post, sheets, props, ss, script, g };
 }
 
 const img = (chars: number) => 'data:image/jpeg;base64,' + '+/AB'.repeat(Math.ceil(chars / 4)).slice(0, chars);
@@ -76,15 +79,16 @@ describe('Code.gs', () => {
   it('older actions answer as before, plus qr.stamp, and never make a QR tab', () => {
     const { post, sheets } = load();
     const put = post({ action: 'put', entry: { id: 'a', date: '2026-12-01', category: 'Grocery', description: 'milk', amount: 5, note: '' } });
-    expect(put).toEqual({ ok: true, entries: [{ id: 'a', date: '2026-12-01', category: 'Grocery', description: 'milk', amount: 5, note: '' }], funds: [], qr: { stamp: 'none' }, fixedCosts: [], jars: [] });
+    expect(put).toEqual({ ok: true, entries: [{ id: 'a', date: '2026-12-01', category: 'Grocery', description: 'milk', amount: 5, note: '' }], funds: [], qr: { stamp: 'none' }, fixedCosts: [], jars: [], settings: {} });
     expect(post({ action: 'putFund', fund: { id: 'f', description: 'Pay', amount: 100 } }).funds).toEqual([{ id: 'f', description: 'Pay', amount: 100 }]);
     expect(post({ action: 'replace', entries: [], funds: [] })).toMatchObject({ ok: true, entries: [], funds: [] });
-    expect(post({ action: 'list' })).toEqual({ ok: true, entries: [], funds: [], qr: { stamp: 'none' }, fixedCosts: [], jars: [] });
+    expect(post({ action: 'list' })).toEqual({ ok: true, entries: [], funds: [], qr: { stamp: 'none' }, fixedCosts: [], jars: [], settings: {} });
     expect(post({ action: 'nope' })).toEqual({ ok: false, error: 'Unknown action: nope' });
     expect(post({ action: 'list', key: 'wrong' })).toEqual({ ok: false, error: 'Wrong secret key' });
     expect(sheets.has('QR codes')).toBe(false);
     expect(sheets.has('Fixed costs')).toBe(false);
     expect(sheets.has('Jars')).toBe(false);
+    expect(sheets.has('Settings')).toBe(false);
   });
 
   it('a real-size picture (95,375 characters) is split over cells under the limit and read back whole', () => {
@@ -252,5 +256,68 @@ describe('the app against the real Code.gs', () => {
     expect(post({ action: 'delJarMove', id: 'm2' }).jars[0].moves).toHaveLength(1);
     expect(post({ action: 'delJar', id: 'j1' }).jars).toEqual([]);
     expect(sheets.get('Jar moves')!.grid.flat()).not.toContain('m1');
+  });
+
+  it('settings: every answer carries them, the tab is made by the first write, a patch only touches its keys', () => {
+    const { post, sheets } = load();
+    expect(post({ action: 'list' }).settings).toEqual({});
+    expect(post({ action: 'putFund', fund: { id: 'f', description: 'Pay', amount: 1 } }).settings).toEqual({});
+    expect(sheets.has('Settings')).toBe(false);
+    const r = post({ action: 'putSettings', settings: { defaultBudget: 2000, budgets: { '2026-12': 2500, '2027-01': null }, savedCategories: ['Pets', ' Gym '], pinnedJar: 'j1' } });
+    expect(r).toMatchObject({ ok: true, settings: { defaultBudget: 2000, budgets: { '2026-12': 2500, '2027-01': null }, savedCategories: ['Pets', 'Gym'], pinnedJar: 'j1' } });
+    expect(sheets.get('Settings')!.grid[0]).toEqual(['key', 'value', 'updated']);
+    expect(sheets.get('Settings')!.grid).toHaveLength(5);
+    const patched = post({ action: 'putSettings', settings: { pinnedJar: null, defaultBudget: 1800.456 } });
+    expect(patched.settings).toEqual({ defaultBudget: 1800.46, budgets: { '2026-12': 2500, '2027-01': null }, savedCategories: ['Pets', 'Gym'], pinnedJar: null });
+    expect(post({ action: 'put', entry: { id: 'a', date: '2026-12-01', category: 'X', description: 'x', amount: 1, note: '' } }).settings.defaultBudget).toBe(1800.46);
+    expect(post({ action: 'list' }).settings.savedCategories).toEqual(['Pets', 'Gym']);
+    expect(post({ action: 'replace', entries: [], funds: [] }).settings.pinnedJar).toBeNull(); // data actions leave settings alone
+  });
+
+  it('settings: bad values are refused with "Bad setting" and nothing is written', () => {
+    const { post, sheets } = load();
+    for (const settings of [
+      { defaultBudget: -1 }, { defaultBudget: 'lots' }, { budgets: [] }, { budgets: { December: 5 } }, { budgets: { '2026-12': 'x' } },
+      { savedCategories: 'Pets' }, { savedCategories: [1] }, { pinnedJar: 5 }, { nope: 1 }, { defaultBudget: 5, pinnedJar: 7 },
+    ]) {
+      const r = post({ action: 'putSettings', settings });
+      expect(r.ok).toBe(false);
+      expect(r.error).toMatch(/^Bad setting/);
+    }
+    expect(post({ action: 'putSettings' }).error).toMatch(/^Bad setting/);
+    expect(sheets.has('Settings')).toBe(false);
+  });
+
+  it('settings: hand-typed rows that make no sense are skipped, unknown keys ignored', () => {
+    const { post, sheets } = load();
+    post({ action: 'putSettings', settings: { defaultBudget: 900 } });
+    sheets.get('Settings')!.grid.push(['budgets', 'not json', ''], ['whatever', '1', ''], ['pinnedJar', '"j9"', '']);
+    expect(post({ action: 'list' }).settings).toEqual({ defaultBudget: 900, pinnedJar: 'j9' });
+  });
+
+  it('a copied Sheet never shares the original key: Show secret key makes a fresh one when the stored Sheet id differs', () => {
+    const { props, ss, script, g } = load();
+    const ui = { alert: (_t: string, body: string) => { shown.push(body); }, ButtonSet: { OK: 'ok' } };
+    const shown: string[] = [];
+    (g.SpreadsheetApp as any).getUi = () => ui;
+    props.set('SHEET_ID', 'template-sheet'); // what a copy would carry along
+    script.showSecretKey();
+    expect(props.get('SECRET_KEY')).not.toBe(KEY);
+    expect(props.get('SHEET_ID')).toBe(ss.getId());
+    expect(shown[0]).toContain(props.get('SECRET_KEY'));
+  });
+
+  it('an older deployment with no stored Sheet id keeps its key', () => {
+    const { props, script, g } = load();
+    (g.SpreadsheetApp as any).getUi = () => ({ alert: () => {}, ButtonSet: { OK: 'ok' } });
+    script.showSecretKey();
+    expect(props.get('SECRET_KEY')).toBe(KEY);
+    expect(props.get('SHEET_ID')).toBe('sheet-1');
+  });
+
+  it('requests with the original key are refused in a copied Sheet', () => {
+    const { post, props } = load();
+    props.set('SHEET_ID', 'template-sheet');
+    expect(post({ action: 'list' }).error).toMatch(/^No secret key yet/);
   });
 });

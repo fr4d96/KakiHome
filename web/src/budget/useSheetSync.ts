@@ -1,6 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { QUEUE_KEY, SYNC_KEY, SheetSync, type FetchFn, type KV, type SyncSnapshot } from './lib/sheet';
 import type { BudgetAction } from './lib/store';
+import type { Settings } from './lib/settings';
 import type { BudgetRecords, FixedCost, Jar, QrCode } from './lib/types';
 
 type Options = {
@@ -20,6 +21,10 @@ type Options = {
   jars: Jar[];
   /** Replace this device's jars with the Sheet's (must not queue anything). */
   applyJars: (list: Jar[]) => void;
+  /** This device's limits, saved categories and pinned jar. */
+  settings: Settings;
+  /** Replace those with the Sheet's (must not queue anything). Only the keys given. */
+  applySettings: (s: Partial<Settings>) => void;
   /** Sample mode: never queued, sent or pulled. */
   sample: boolean;
   /** Saved data could not be read: leave it alone, do not overwrite it from the Sheet. */
@@ -36,9 +41,9 @@ function safeStorage(): KV | null {
  * visible again; follows connection changes made in another tab. `fetch` and `navigator.onLine` are read when used, so
  * a test can stub `window.fetch` before the first request.
  */
-export function useSheetSync({ records, apply, qr, applyQr, fixed, applyFixed, jars, applyJars, sample, blocked }: Options): { sync: SheetSync; snap: SyncSnapshot; queueAfterReplace: (a: BudgetAction) => void } {
-  const live = useRef({ records, apply, qr, applyQr, fixed, applyFixed, jars, applyJars, sample, blocked });
-  live.current = { records, apply, qr, applyQr, fixed, applyFixed, jars, applyJars, sample, blocked };
+export function useSheetSync({ records, apply, qr, applyQr, fixed, applyFixed, jars, applyJars, settings, applySettings, sample, blocked }: Options): { sync: SheetSync; snap: SyncSnapshot; queueAfterReplace: (a: BudgetAction, settings?: Partial<Settings>) => void } {
+  const live = useRef({ records, apply, qr, applyQr, fixed, applyFixed, jars, applyJars, settings, applySettings, sample, blocked });
+  live.current = { records, apply, qr, applyQr, fixed, applyFixed, jars, applyJars, settings, applySettings, sample, blocked };
 
   const ref = useRef<SheetSync | null>(null);
   if (!ref.current) {
@@ -56,6 +61,8 @@ export function useSheetSync({ records, apply, qr, applyQr, fixed, applyFixed, j
       applyFixed: (list) => { live.current.applyFixed(list); },
       getJars: () => live.current.jars,
       applyJars: (list) => { live.current.applyJars(list); },
+      getSettings: () => live.current.settings,
+      applySettings: (s) => { live.current.applySettings(s); },
     });
   }
   const sync = ref.current;
@@ -85,11 +92,11 @@ export function useSheetSync({ records, apply, qr, applyQr, fixed, applyFixed, j
 
   // Importing a backup or starting a fresh page can leave sample mode or clear "unreadable data" in the same tick, but this
   // render still says otherwise: queue the `replace` for the Sheet anyway (app.js `queueOperation` has no such check).
-  const queueAfterReplace = (a: BudgetAction) => {
+  const queueAfterReplace = (a: BudgetAction, settings?: Partial<Settings>) => {
     const was = { sample: live.current.sample, blocked: live.current.blocked };
     live.current.sample = false;
     live.current.blocked = false;
-    try { sync.queueAction(a); } finally { live.current.sample = was.sample; live.current.blocked = was.blocked; }
+    try { sync.queueAction(a); if (settings) sync.putSettings(settings); } finally { live.current.sample = was.sample; live.current.blocked = was.blocked; }
   };
 
   return { sync, snap, queueAfterReplace };

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { BugReportSheet } from '../components/BugReportSheet';
 import { TitleMenu } from '../components/TitleMenu';
 import type { HomeName } from '../lib/home';
@@ -30,6 +30,11 @@ import { round, uid } from './lib/util';
 import { CategorySheet } from './components/CategorySheet';
 import { ConfirmSheet, type Confirm } from './components/ConfirmSheet';
 import { SyncSheet } from './components/SyncSheet';
+import { SheetGateSheet } from './components/SheetGateSheet';
+import { usePullToRefresh } from './usePullToRefresh';
+import { useHideOnScroll } from './useHideOnScroll';
+import { canSave, gateNote, gateState } from './lib/gate';
+import { prefsFromSettings, settingsInPatch, settingsOf } from './lib/settings';
 import { GameSheet } from './components/GameSheet';
 import { CLOSE_COINS, closedMonths, coinsEarned, pendingReport, quests as monthQuests, streak as monthStreak } from './lib/game';
 import { QuestsCard } from './components/GameCards';
@@ -48,7 +53,7 @@ import { dayKeyOf, daysInMonth, monthKeyOf, monthName, monthOf } from './lib/dat
 import { defaultFilters, type ActivityFilters } from './lib/activity';
 import { SAVE_FAILED, actions, budgetReducer, type BudgetAction, initialState, tryWriteRecords, useBudgetStore, type EntryInput, type FundInput } from './lib/store';
 import { budgetFor, monthTotal } from './lib/totals';
-import { QR_KEY, STORAGE_KEY, type Entry, type FixedCost, type Fund, type Jar, type JarMove, type QrCode } from './lib/types';
+import { QR_KEY, STORAGE_KEY, type Entry, type Prefs, type FixedCost, type Fund, type Jar, type JarMove, type QrCode } from './lib/types';
 
 /** 'insights' is opened from Settings and is not in the page row. */
 type Page = 'home' | 'activity' | 'plan' | 'jars' | 'insights';
@@ -59,6 +64,9 @@ const PAGES: { id: Exclude<Page, 'insights'>; icon: string; label: string }[] = 
   { id: 'jars', icon: '🫙', label: 'Jars' },
   { id: 'plan', icon: '🎯', label: 'Plan' },
 ];
+
+/** Order of the page row, used to pick the side a new page slides in from. 'insights' opens from Home, so it counts as the far right. */
+const PAGE_ORDER: Page[] = ['home', 'activity', 'jars', 'plan', 'insights'];
 
 /** The sample shows only while nothing has ever been saved here (app.js: no stored data, not started). */
 function hasStoredData(): boolean {
@@ -98,9 +106,40 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
     jars: store.state.prefs.jars ?? [],
     // Same: a pull from the Sheet is written straight into prefs and never queued back.
     applyJars: (list) => store.dispatch(actions.setPrefs({ jars: list })),
+    settings: settingsOf(store.state.prefs),
+    // Same: the Sheet's limits, categories and pin are written straight into prefs and never queued back.
+    applySettings: (s) => store.dispatch(actions.setPrefs(prefsFromSettings(s))),
     sample,
     blocked: store.state.dataBlocked,
   });
+  // Sheet-first: real data is only saved once a Sheet is connected and its script is current. Sample mode is never gated.
+  const gate = gateState({ sample, connected: snap.connected, support: snap });
+  const realGate = gateState({ sample: false, connected: snap.connected, support: snap });
+  const [gateOpen, setGateOpen] = useState(false);
+  /** True (and the setup guide opens) when real data may not be saved yet. Call it first in every action that saves. */
+  const gated = (): boolean => { if (canSave(gate)) return false; setGateOpen(true); return true; };
+  /** Same for data that is real even in sample mode (payment QR codes, an imported backup). */
+  const gatedReal = (): boolean => { if (canSave(realGate)) return false; setGateOpen(true); return true; };
+  const recheckNow = async () => {
+    const r = await sync.recheck();
+    if (r.ok) notify(r.text); else setGateOpen(true);
+  };
+  const mainRef = useRef<HTMLElement>(null);
+  /** Pull the page down from the top to sync with the Sheet. The pull itself shows only an icon; a problem goes to the toast. */
+  const pullSync = async (): Promise<void> => {
+    if (sample || !snap.connected || store.state.dataBlocked) return; // the banner at the top already says why
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) { notify("You're offline"); return; }
+    if (realGate === 'outdated') {
+      const r = await sync.recheck();
+      if (!r.ok) setGateOpen(true);
+      return;
+    }
+    await sync.flush();
+    const { status } = sync.getSnapshot();
+    if (status.kind === 'warn' && !/^Synced/.test(status.text)) notify(status.text, status.detail);
+  };
+  const pull = usePullToRefresh(mainRef, pullSync);
+  const topRef = useRef<HTMLElement>(null);
   const dispatch = (a: BudgetAction) => {
     if (sample) { demoDispatch(a); return; }
     store.dispatch(a);
@@ -113,6 +152,33 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
   const currentMonth = monthKeyOf(now);
   const [month, setMonth] = useState(currentMonth);
   const [page, setPage] = useState<Page>('home');
+  const titleHidden = useHideOnScroll(mainRef, topRef, page);
+  // Which side the new page comes from: towards the tab you moved to. The previous page lives in a ref, so the first render has none and does not animate.
+  // Which side the page slides in from, fixed once per switch: later renders of the same page must not change the class,
+  // or the slide would be cut off halfway. The first page does not slide.
+  const pageAnim = useRef<{ page: Page; from: 'none' | 'left' | 'right' }>({ page, from: 'none' });
+  if (pageAnim.current.page !== page) {
+    pageAnim.current = { page, from: PAGE_ORDER.indexOf(page) > PAGE_ORDER.indexOf(pageAnim.current.page) ? 'right' : 'left' };
+  }
+  const pageFrom = pageAnim.current.from;
+  // The glossy bubble under the active tab: measured from the tab button, moved with transform only.
+  const tabbarRef = useRef<HTMLElement>(null);
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [bubble, setBubble] = useState<{ x: number; w: number } | null>(null);
+  const [bubbleArmed, setBubbleArmed] = useState(false);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = tabRefs.current[page];
+      if (el) setBubble((b) => (b && b.x === el.offsetLeft && b.w === el.offsetWidth ? b : { x: el.offsetLeft, w: el.offsetWidth }));
+    };
+    measure();
+    const bar = tabbarRef.current;
+    const ro = typeof ResizeObserver !== 'undefined' && bar ? new ResizeObserver(measure) : null;
+    if (bar) ro?.observe(bar);
+    window.addEventListener('resize', measure);
+    return () => { ro?.disconnect(); window.removeEventListener('resize', measure); };
+  }, [page]);
+  useEffect(() => { const id = requestAnimationFrame(() => setBubbleArmed(true)); return () => cancelAnimationFrame(id); }, []);
   const [filters, setFilters] = useState<ActivityFilters>(defaultFilters);
   const [sheet, setSheet] = useState(false);
   const [editing, setEditing] = useState<Entry | null>(null);
@@ -185,16 +251,27 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
   // Real data is written first: if the browser refuses, nothing changes and the form shows why (app.js `commit`).
   const refuses = (action: BudgetAction): boolean => !sample && !tryWriteRecords(budgetReducer(store.state, action).data);
 
+  /** A limit, category or pin change: saved on this device, then queued for the Sheet (never in sample mode). */
+  const saveSettings = (patch: Partial<Prefs>) => {
+    dispatch(actions.setPrefs(patch));
+    if (!sample) sync.putSettings(settingsInPatch(patch));
+  };
+
   // ---- Picker categories: the saved list lives in prefs (lib/categories.ts); a new name typed on an expense joins it ----
   const savedCategories = active.prefs.savedCategories ?? [];
   const pickable = useMemo(() => pickableCategories(entries, active.prefs), [entries, active.prefs]);
   const saveCategory = (name: string) => {
+    if (gated()) return;
     const next = addSavedCategory(savedCategories, name);
-    if (next !== savedCategories) dispatch(actions.setPrefs({ savedCategories: next }));
+    if (next !== savedCategories) saveSettings({ savedCategories: next });
   };
-  const removeCategory = (name: string) => dispatch(actions.setPrefs({ savedCategories: removeSavedCategory(savedCategories, name) }));
+  const removeCategory = (name: string) => {
+    if (gated()) return;
+    saveSettings({ savedCategories: removeSavedCategory(savedCategories, name) });
+  };
 
   const save = (input: EntryInput, wasEdit: boolean): string | void => {
+    if (gated()) return gateNote(gate);
     const action = actions.putEntry(input);
     if (refuses(action)) return SAVE_FAILED;
     dispatch(action);
@@ -210,6 +287,7 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
   };
 
   const remove = (entry: Entry) => {
+    if (gated()) return;
     dispatch(actions.delEntry(entry.id));
     setSheet(false);
     const wasSample = sample;
@@ -271,10 +349,11 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
   jarsRef.current = jars;
   const detailJar = jars.find((j) => j.id === detailId) ?? null;
   const pinnedJar = jars.find((j) => j.id === active.prefs.pinnedJar) ?? null;
-  /** Pin a jar to the card at the top of the Jars page, or unpin it. A preference: this device only. */
+  /** Pin a jar to the card at the top of the Jars page, or unpin it. Kept in the Sheet, so every phone shows the same one. */
   const togglePin = (jar: Jar) => {
+    if (gated()) return;
     const on = pinnedJar?.id === jar.id;
-    dispatch(actions.setPrefs({ pinnedJar: on ? undefined : jar.id }));
+    saveSettings({ pinnedJar: on ? undefined : jar.id });
     notify(on ? 'Unpinned' : `${jar.name} pinned 📌`, on ? 'The top card is hidden until you pin a jar.' : 'Its progress now shows at the top of Jars.');
   };
   useEffect(() => {
@@ -295,6 +374,7 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
   const openMove = (kind: MoveKind, move: JarMove | null) => { setMoveKind(kind); setMoveEditing(move); setMoveOpen(true); };
 
   const saveJar = (input: JarInput, wasEdit: boolean): string | void => {
+    if (gated()) return gateNote(gate);
     if (wasEdit) {
       const old = jars.find((j) => j.id === input.id);
       if (!old) return 'That jar is no longer here.';
@@ -320,6 +400,7 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
     notify('Jar created 🫙', (jar.moves.length ? 'Coins dropped in. ' : 'Tap it to add the first coins. ') + suffix.trim());
   };
   const askDeleteJar = (jar: Jar) => {
+    if (gated()) return;
     askConfirm({
       title: 'Empty and remove this jar?',
       message: `${jar.name} holds ${rm(balance(jar))} in ${jar.moves.length} ${jar.moves.length === 1 ? 'move' : 'moves'}. Removing it only deletes the jar's own history; nothing is added to or taken from your expenses.${connected && !sample ? '\nIt is also removed from your Google Sheet.' : ''}`,
@@ -347,6 +428,7 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
     });
   };
   const saveMove = (input: MoveInput): string | void => {
+    if (gated()) return gateNote(gate);
     const jar = detailJar;
     if (!jar) return 'That jar is no longer here.';
     const move: JarMove = { id: input.id ?? uid(), date: input.date, amount: round(input.kind === 'spend' ? -input.amount : input.amount), note: input.note };
@@ -364,6 +446,7 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
     );
   };
   const deleteMove = (move: JarMove): string | void => {
+    if (gated()) return gateNote(gate);
     const jar = detailJar;
     if (!jar) return;
     const r = withoutMove(jar, move.id);
@@ -383,20 +466,23 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
     });
   };
 
-  // The monthly limit is a preference: on this device only (never the Sheet), and in memory only in sample mode.
+  // The monthly limits live in the Sheet (its Settings tab); in sample mode they stay in memory.
   const saveLimit = (amount: number, asDefault: boolean) => {
-    dispatch(actions.setPrefs(limitPatch(active.prefs, month, amount, asDefault)));
+    if (gated()) return;
+    saveSettings(limitPatch(active.prefs, month, amount, asDefault));
     setLimitOpen(false);
     notify('Plan saved', 'A little intention, set.' + suffix);
   };
   const removeLimit = () => {
-    dispatch(actions.setPrefs(removeLimitPatch(active.prefs, month)));
+    if (gated()) return;
+    saveSettings(removeLimitPatch(active.prefs, month));
     setLimitOpen(false);
     notify("This month's limit has been removed." + (sample ? ' · sample only' : ''));
   };
 
   const openFund = (fund: Fund | null) => { setFundEditing(fund); setFundOpen(true); };
   const saveFund = (input: FundInput, wasEdit: boolean): string | void => {
+    if (gated()) return gateNote(gate);
     const action = actions.putFund(input);
     if (refuses(action)) return SAVE_FAILED;
     dispatch(action);
@@ -404,6 +490,7 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
     notify(wasEdit ? 'Changes saved' : 'Funds recorded', 'A little coming in, accounted for.' + suffix);
   };
   const askDeleteFund = (fund: Fund) => {
+    if (gated()) return;
     setConfirm({
       title: 'Remove these funds?',
       message: deleteFundMessage(fund.description, rm(fund.amount), connected && !sample),
@@ -426,6 +513,7 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
   const fixedCosts = active.prefs.fixedCosts ?? [];
   const openFixed = (item: FixedCost | null) => { setFixedEditing(item); setFixedOpen(true); };
   const saveFixed = (input: FixedCostInput, wasEdit: boolean) => {
+    if (gated()) return;
     const item: FixedCost = { id: input.id || uid(), name: input.name, amount: round(input.amount), category: input.category, dueDay: input.dueDay, ...(input.varies ? { varies: true } : {}) };
     const next = wasEdit ? fixedCosts.map((f) => (f.id === item.id ? item : f)) : [...fixedCosts, item];
     const action = actions.setPrefs({ fixedCosts: next });
@@ -435,6 +523,7 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
     notify(wasEdit ? 'Changes saved' : 'Fixed cost added', 'One less thing to remember.' + suffix);
   };
   const deleteFixed = (item: FixedCost) => {
+    if (gated()) return;
     const before = fixedCosts;
     dispatch(actions.setPrefs({ fixedCosts: before.filter((f) => f.id !== item.id) }));
     if (!sample) sync.delFixed(item.id);
@@ -448,6 +537,7 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
     });
   };
   const toggleFixed = (item: FixedCost) => {
+    if (gated()) return;
     const paid = paidEntry(item, entries, month);
     if (paid) {
       const wasSample = sample;
@@ -464,6 +554,7 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
   };
   /** Adds this month's payment of a fixed cost; returns an error to show in the pay sheet, if refused. */
   const payFixed = (item: FixedCost, amount: number): string | void => {
+    if (gated()) return gateNote(gate);
     if (paidEntry(item, entries, month)) { setFixedPayOpen(false); return; }
     const action = actions.putEntry(entryForFixed(item, month, now, amount));
     if (refuses(action)) { notify(SAVE_FAILED); return SAVE_FAILED; }
@@ -532,6 +623,7 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
     notify('Spreadsheet exported.');
   };
   const importBackup = async (file: File) => {
+    if (gatedReal()) return;
     try {
       if (file.size > MAX_BACKUP_BYTES) throw new Error('This backup is larger than 20 MB. Split or reduce it before importing.');
       const parsed = parseBackup(await file.text(), file.size);
@@ -543,10 +635,11 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
         title: IMPORT_TITLE, message: importMessage(info), accept: 'Import backup', calm: !importIsDestructive(info),
         onAccept: () => {
           // Data, budgets and QR codes are restored on this device; with a Sheet connected the data goes to it as a `replace`.
-          const action = actions.replaceAll(parsed.data, prefsAfterImport(store.state.prefs, parsed.preferences), parsed.qrCodes);
+          const prefs = prefsAfterImport(store.state.prefs, parsed.preferences);
+          const action = actions.replaceAll(parsed.data, prefs, parsed.qrCodes);
           store.dispatch(action);
           setSample(false);
-          queueAfterReplace(action);
+          queueAfterReplace(action, settingsOf(prefs));
           parsed.qrCodes.forEach((q) => sync.putQr(q));
           setMonth(currentMonth);
           setFilters({ ...defaultFilters(), scope: 'all' });
@@ -566,12 +659,13 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
       });
       return;
     }
+    if (gated()) return;
     askConfirm({
       ...resetReal(connected),
       onAccept: () => {
         const action = actions.reset();
         store.dispatch(action);
-        queueAfterReplace(action);
+        queueAfterReplace(action, { defaultBudget: null, budgets: {} });
         setMonth(currentMonth);
         setPage('home');
         notify(RESET_DONE);
@@ -590,6 +684,7 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
     try { localStorage.setItem(QR_KEY, JSON.stringify(list)); return true; } catch { return false; }
   };
   const saveQr = (input: { id?: string; label: string; note: string; image: string }): string => {
+    if (gatedReal()) return gateNote(realGate);
     const action = actions.putQr(input);
     if (action.type !== 'qr/put') return '';
     const next = input.id && codes.some((c) => c.id === input.id) ? codes.map((c) => (c.id === input.id ? action.code : c)) : [...codes, action.code];
@@ -601,6 +696,7 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
     return '';
   };
   const askDeleteQr = (q: QrCode) => {
+    if (gatedReal()) return;
     askConfirm({
       title: 'Remove this QR code?', message: `Delete the QR code for ${q.label}? This only removes it from KakiBudget.`, accept: 'Delete QR code',
       onAccept: () => {
@@ -638,6 +734,7 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
     if (r !== 'cancelled') notify('QR codes downloaded. Open this file with Import QR codes on the other phone.');
   };
   const importQr = async (file: File) => {
+    if (gatedReal()) return;
     try {
       if (file.size > MAX_QR_FILE_BYTES) throw new Error('This file is larger than 20 MB.');
       const incoming = cleanQrCodes(JSON.parse(await file.text()));
@@ -679,12 +776,16 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
   const summaries = { mizu: waterSummary, budget: sample ? 'Sample data' : `${rm(monthTotal(entries, currentMonth))} this month` };
 
   return (
-    <div className={`app budget-app${hideAmounts ? ' amounts-hidden' : ''}${animate ? '' : ' motion-off'}`}>
-      <header className="top">
+    <div className={`app budget-app${hideAmounts ? ' amounts-hidden' : ''}${animate ? '' : ' motion-off'}${titleHidden ? ' b-title-hidden' : ''}`}>
+      <header className="top" ref={topRef} inert={titleHidden}>
         <div className="brand">
           <TitleMenu current="budget" summaries={summaries} onPick={onPick} swapped={swapped} />
         </div>
         <div className="top-actions">
+          <button className="icon-btn bug-btn b-quests-btn" onClick={() => setQuestsOpen(true)} aria-haspopup="dialog" aria-label={`Quests, ${questsDone} of ${questList.length} done`}>
+            <span aria-hidden="true">📜</span>
+            <span className="b-quests-badge" aria-hidden="true">{questsDone}/{questList.length}</span>
+          </button>
           <button className="icon-btn" onClick={() => setQrSheet('pay')} aria-label="Show payment QR codes" aria-haspopup="dialog">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <rect x="3" y="3" width="7" height="7" rx="1.5" />
@@ -702,29 +803,28 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
         </div>
       </header>
 
-      <nav className="game-nav budget-nav" aria-label="KakiBudget pages">
-        {PAGES.map((p) => (
-          <button key={p.id} className={`nav-btn${page === p.id ? ' on' : ''}`} aria-current={page === p.id ? 'page' : undefined} onClick={() => setPage(p.id)}>
-            <span className="nav-ico" aria-hidden="true">{p.icon}</span>
-            <span className="nav-label">{p.label}</span>
-          </button>
-        ))}
-        <button className="nav-btn" onClick={() => setQuestsOpen(true)} aria-haspopup="dialog" aria-label={`Quests, ${questsDone} of ${questList.length} done`}>
-          <span className="nav-ico" aria-hidden="true">📜</span>
-          <span className="nav-label">Quests</span>
-          <span className="nav-badge" aria-hidden="true">{questsDone}/{questList.length}</span>
-        </button>
-      </nav>
-
-      <main className="budget-main">
+      <main className="budget-main" ref={mainRef}>
         {sample && (
           <div className="b-demo" role="status">
             <span><i aria-hidden="true" />A fresh look, with sample data</span>
             <button onClick={makeItYours}>Make it yours ↗</button>
           </div>
         )}
+        {gate === 'setup' && (
+          <div className="b-demo b-gate-banner" role="status">
+            <span><i aria-hidden="true" />Connect your Google Sheet to start saving</span>
+            <button onClick={() => setGateOpen(true)}>Set up</button>
+          </div>
+        )}
+        {gate === 'outdated' && (
+          <div className="b-demo b-gate-banner" role="alert">
+            <span><i aria-hidden="true" />Your Sheet&apos;s script is out of date, so saving is paused</span>
+            <button onClick={() => { void recheckNow(); }}>Check again</button>
+          </div>
+        )}
         {(store.state.dataBlocked || store.state.issue) && <p className="b-warn" role="alert">{store.state.issue}</p>}
         {store.saveError && !sample && <p className="b-warn" role="alert">This browser could not save the change. Check that browser storage is available.</p>}
+        <div key={page} className={`b-page b-page-from-${pageFrom}`}>
         {page === 'home' ? (
           <HomeView
             entries={entries} prefs={{ ...active.prefs, hideAmounts }} month={month} now={now} onMonth={setMonth} onEdit={openEdit} onAdd={openAdd} onCalendar={openCalendar}
@@ -754,11 +854,23 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
             onDeleteFund={askDeleteFund}
           />
         ) : page === 'jars' ? (
-          <JarsView jars={jars} pinned={pinnedJar} drop={jarFx} onOpen={openJar} onNew={openNewJar} />
+          <JarsView
+            sheet={sample ? null : !snap.connected ? 'off' : snap.jars === 'on' ? 'sheet' : 'local'}
+            onSend={() => sync.exportJars()}
+            onConnect={() => (sample ? openSync() : setGateOpen(true))}
+            jars={jars} pinned={pinnedJar} drop={jarFx} onOpen={openJar} onNew={openNewJar} />
         ) : (
           <InsightsView entries={entries} month={month} now={now} hideAmounts={hideAmounts} onMonth={setMonth} onBack={() => setPage('home')} onCategory={(k) => openCategory(k, 'all')} />
         )}
-      </main>
+        </div>
+        <div className={`b-pull b-pull-${pull.phase}`} aria-hidden="true">
+          <span className="b-pull-badge">
+            <svg className="b-pull-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M20 12a8 8 0 1 1-2.34-5.66" /><path d="M20 4v5h-5" />
+            </svg>
+          </span>
+        </div>
+</main>
 
       {toast && (
         <div className={`b-toast${detailOpen ? ' jr-above' : ''}`} role="status" aria-live="polite" key={toast.id}>
@@ -770,12 +882,28 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
       {coinPop && <span className="g-coinpop" key={coinPop.id} aria-hidden="true">+{coinPop.n} 🪙</span>}
       <Confetti fire={animate ? confetti : 0} />
 
-      <section className="quick budget-quick">
-        <button className="cup cup-custom budget-add" onClick={page === 'jars' ? openNewJar : openAdd} aria-haspopup="dialog" disabled={page !== 'jars' && store.state.dataBlocked && !sample}>
-          <span className="plus" aria-hidden="true">＋</span>
-          <span>{page === 'jars' ? 'New jar' : 'Add expense'}</span>
-        </button>
-      </section>
+      <div className="b-tabdock">
+        <nav className={`b-tabbar${bubbleArmed ? ' armed' : ''}`} aria-label="KakiBudget pages" ref={tabbarRef}>
+          <span className="b-tab-bubble" aria-hidden="true" style={bubble && PAGES.some((p) => p.id === page) ? { transform: `translate3d(${bubble.x}px, 0, 0)`, width: bubble.w, opacity: 1 } : { transform: `translate3d(${bubble?.x ?? 0}px, 0, 0)`, width: bubble?.w ?? 0, opacity: 0 }}>
+            <span key={page} className="b-tab-bubble-in" />
+          </span>
+          {PAGES.slice(0, 2).map((p) => (
+            <button key={p.id} ref={(el) => { tabRefs.current[p.id] = el; }} className={`b-tab${page === p.id ? ' on' : ''}`} aria-current={page === p.id ? 'page' : undefined} onClick={() => setPage(p.id)}>
+              <span className="b-tab-ico" aria-hidden="true">{p.icon}</span>
+              <span className="b-tab-label">{p.label}</span>
+            </button>
+          ))}
+          <button className="b-add" onClick={page === 'jars' ? openNewJar : openAdd} aria-haspopup="dialog" aria-label={page === 'jars' ? 'New jar' : 'Add expense'} disabled={page !== 'jars' && store.state.dataBlocked && !sample}>
+            <span aria-hidden="true">+</span>
+          </button>
+          {PAGES.slice(2).map((p) => (
+            <button key={p.id} ref={(el) => { tabRefs.current[p.id] = el; }} className={`b-tab${page === p.id ? ' on' : ''}`} aria-current={page === p.id ? 'page' : undefined} onClick={() => setPage(p.id)}>
+              <span className="b-tab-ico" aria-hidden="true">{p.icon}</span>
+              <span className="b-tab-label">{p.label}</span>
+            </button>
+          ))}
+        </nav>
+      </div>
 
       <EntrySheet
         open={sheet}
@@ -818,7 +946,6 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
       />
       <JarSheet open={jarOpen} onClose={() => setJarOpen(false)} jar={jarEditing} sample={sample} onSave={saveJar} onDelete={askDeleteJar} />
       <JarMoveSheet open={moveOpen} onClose={() => setMoveOpen(false)} jar={detailJar} move={moveEditing} kind={moveKind} today={dayKeyOf(new Date())} sample={sample} onSave={saveMove} onDelete={deleteMove} />
-      <ConfirmSheet open={confirmOpen} confirm={confirm} onClose={() => setConfirmOpen(false)} />
       <PanelSheet open={questsOpen} onClose={() => setQuestsOpen(false)} label="Quests">
         <QuestsCard
           month={questMonth}
@@ -846,6 +973,8 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
         onSendQr={() => { void sendQr(); }} onImportQr={(f) => { void importQr(f); }} onReset={askReset}
       />
       <GameSheet open={gameOpen} onClose={() => setGameOpen(false)} entries={entries} prefs={active.prefs} month={gameMonth} now={now} onMonth={setGameMonth} />
+      <SheetGateSheet open={gateOpen} onClose={() => setGateOpen(false)} gate={realGate === 'outdated' ? 'outdated' : 'setup'} sync={sync} blocked={store.state.dataBlocked} ask={askConfirm} notify={(t) => notify(t)} />
+      <ConfirmSheet open={confirmOpen} confirm={confirm} onClose={() => setConfirmOpen(false)} />
     </div>
   );
 }

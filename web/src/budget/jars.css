@@ -99,3 +99,19 @@
 .jr-pin { opacity: 0.55; }
 .jr-pin.on { opacity: 1; background: var(--sun); }
 .motion-off .jr-hero:active { transform: none; }
+
+/* Where the jars live: this phone, or the Google Sheet */
+.jr-sheet { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 12px; align-items: start; margin-top: 16px; padding: 14px;
+  border-radius: 18px; border: 3px solid var(--ink); background: var(--paper); color: var(--ink); text-align: left; box-shadow: 0 4px 0 var(--ink); }
+.jr-sheet.on { background: #e5f8ef; }
+.jr-sheet-ico { font-size: 1.5rem; line-height: 1; padding-top: 2px; }
+.jr-sheet-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.jr-sheet-main small { font-size: 0.8rem; font-weight: 500; color: #5b5588; line-height: 1.35; }
+.jr-sheet-msg { margin: 6px 0 0; padding: 8px 10px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; line-height: 1.35; background: #ffe3dc; color: #8a2412; }
+.jr-sheet-msg.ok { background: #d3f5e6; color: #0b5a47; }
+.jr-sheet-btn { grid-column: 1 / -1; min-height: 48px; border-radius: 14px; border: 3px solid var(--ink); box-shadow: 0 4px 0 var(--ink);
+  background: var(--sun); color: var(--ink); font: inherit; font-weight: 700; font-size: 1rem; }
+.jr-sheet.on .jr-sheet-btn { background: #fff; }
+.jr-sheet-btn:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+.jr-sheet-btn[disabled] { opacity: 0.7; }
+.jr-empty .jr-sheet { width: 100%; }

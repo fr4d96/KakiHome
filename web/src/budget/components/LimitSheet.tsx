@@ -56,7 +56,7 @@ export function LimitSheet({ open, onClose, month, current, sample, onSave, onRe
           <input type="checkbox" checked={asDefault} onChange={(e) => setAsDefault(e.target.checked)} />
           Use this as the default for other months too
         </label>
-        <p className="b-hint">Budgets stay on this device and are included in JSON backups. They do not sync to Google Sheets.</p>
+        <p className="b-hint">Budgets are saved in your Google Sheet, so every phone on it shares them. They are in JSON backups too.</p>
         {error && <p className="b-error" role="alert">{error}</p>}
 
         <div className="b-actions">

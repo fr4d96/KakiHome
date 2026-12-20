@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 import '../jars.css';
 import { rm, splitMoney } from '../format';
 import { relativeDate } from '../lib/dates';
@@ -14,6 +14,10 @@ type Props = {
   drop: { id: string; n: number } | null;
   onOpen: (jar: Jar) => void;
   onNew: () => void;
+  /** Where jars are kept: 'off' = no Sheet connected, 'local' = connected but not in the Sheet yet, 'sheet' = synced. null in sample mode. */
+  sheet: 'off' | 'local' | 'sheet' | null;
+  onSend: () => Promise<{ ok: boolean; text: string }>;
+  onConnect: () => void;
 };
 
 /** A line under a jar: how far it is to the goal. */
@@ -23,7 +27,7 @@ export const goalText = (jar: Jar): string => {
 };
 
 /** The Jars page: the pinned jar's progress up top, then every jar drawn as a glass jar that fills up. */
-export function JarsView({ jars, pinned, drop, onOpen, onNew }: Props) {
+export function JarsView({ jars, pinned, drop, onOpen, onNew, sheet, onSend, onConnect }: Props) {
   if (!jars.length) {
     return (
       <section className="b-card jr-empty" aria-label="Savings jars">
@@ -31,6 +35,7 @@ export function JarsView({ jars, pinned, drop, onOpen, onNew }: Props) {
         <h2>Your first jar is waiting</h2>
         <p>Save for a trip, a gift or a rainy day. Put money in, spend from it, and watch it fill up.</p>
         <button className="b-btn jr-cta" onClick={onNew}>＋ Create your first jar</button>
+        <SheetCard sheet={sheet} count={0} onSend={onSend} onConnect={onConnect} />
       </section>
     );
   }
@@ -61,6 +66,8 @@ export function JarsView({ jars, pinned, drop, onOpen, onNew }: Props) {
           );
         })}
       </ul>
+
+      <SheetCard sheet={sheet} count={jars.length} onSend={onSend} onConnect={onConnect} />
     </div>
   );
 }
@@ -95,5 +102,38 @@ function PinnedCard({ jar, biggest, onOpen }: { jar: Jar; biggest: number; onOpe
         </span>
       )}
     </button>
+  );
+}
+
+/** Where the jars live, and the one button that puts them in the Google Sheet (or checks again). */
+function SheetCard({ sheet, count, onSend, onConnect }: { sheet: Props['sheet']; count: number; onSend: Props['onSend']; onConnect: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  if (!sheet) return null;
+  const send = async () => {
+    setBusy(true);
+    setResult(null);
+    try { setResult(await onSend()); } finally { setBusy(false); }
+  };
+  const title = sheet === 'sheet' ? 'Jars live in your Google Sheet' : sheet === 'local' ? 'Jars are on this phone only' : 'Jars are on this phone only';
+  const body = sheet === 'sheet'
+    ? 'Every jar change goes to the "Jars" and "Jar moves" tabs, so everyone on this Sheet sees the same jars.'
+    : sheet === 'local'
+      ? `Send ${count === 1 ? 'your jar' : count ? `your ${count} jars` : 'them'} to your Google Sheet so the other phones on it see them too. After that, the Sheet keeps them.`
+      : 'Connect your Google Sheet to share jars with the other phones on it.';
+  return (
+    <section className={'jr-sheet' + (sheet === 'sheet' ? ' on' : '')} aria-label="Jars and your Google Sheet">
+      <span className="jr-sheet-ico" aria-hidden="true">{sheet === 'sheet' ? '✅' : '☁️'}</span>
+      <div className="jr-sheet-main">
+        <b>{title}</b>
+        <small>{body}</small>
+        {result && <p className={'jr-sheet-msg' + (result.ok ? ' ok' : '')} role="status">{result.text}</p>}
+      </div>
+      {sheet === 'off'
+        ? <button className="jr-sheet-btn" onClick={onConnect}>Connect</button>
+        : <button className="jr-sheet-btn" onClick={() => { void send(); }} disabled={busy} aria-busy={busy}>
+            {busy ? 'Sending…' : sheet === 'sheet' ? 'Sync now' : 'Send to Google Sheet'}
+          </button>}
+    </section>
   );
 }

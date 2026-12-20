@@ -69,4 +69,4 @@ export const deleteFundMessage = (what: string, amount: string, connected: boole
 
 /** The small line under the Add / edit form (app.js `entrySaveNote`). */
 export const entrySaveNote = (sample: boolean, connected: boolean): string =>
-  sample ? 'Sample mode. Your real data is untouched.' : connected ? 'Saved locally first, then sent to your Sheet.' : 'Saved on this device. A little less to remember.';
+  sample ? 'Sample mode. Your real data is untouched.' : connected ? 'Saved locally first, then sent to your Sheet.' : 'Connect your Google Sheet to save. Nothing is saved until then.';

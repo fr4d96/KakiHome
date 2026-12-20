@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { actions, budgetReducer, initialState } from './store';
-import { QR_SHEET_MAX, QR_SYNC_KEY, QUEUE_KEY, SYNC_KEY, SheetSync, callSheet, configProblem, moreLabel, opFromAction, readConfig, readQueue, statusLabel, validSyncUrl, type FetchFn, type KV, type SheetOp, FIXED_SYNC_KEY, JARS_SYNC_KEY } from './sheet';
+import { QR_SHEET_MAX, QR_SYNC_KEY, QUEUE_KEY, SYNC_KEY, SheetSync, callSheet, configProblem, moreLabel, opFromAction, readConfig, readQueue, statusLabel, validSyncUrl, type FetchFn, type KV, type SheetOp, FIXED_SYNC_KEY, JARS_SYNC_KEY, JARS_OLD_SCRIPT, SETTINGS_SYNC_KEY, SCRIPT_OUT_OF_DATE } from './sheet';
+import type { Settings } from './settings';
 import { STORAGE_KEY, type BudgetRecords, type Entry, type FixedCost, type Fund, type Jar, type QrCode } from './types';
 
 // Everything here uses a fake Sheet behind an injected fetch. Nothing reaches the network.
@@ -23,7 +24,8 @@ function memStorage(initial: Record<string, string> = {}, opts: { failWrites?: b
 }
 
 /** A tiny Code.gs: same actions, same answers. `qr: true` is the updated script (QR codes tab, stamps). */
-function fakeSheet(start: { entries?: unknown[]; funds?: unknown[]; qr?: boolean; qrCodes?: unknown[]; fixed?: boolean; fixedCosts?: unknown[]; jars?: boolean; jarList?: unknown[] } = {}, key = KEY) {
+function fakeSheet(start: { entries?: unknown[]; funds?: unknown[]; qr?: boolean; qrCodes?: unknown[]; fixed?: boolean; fixedCosts?: unknown[]; jars?: boolean; jarList?: unknown[]; settings?: boolean; settingsObj?: Record<string, unknown> } = {}, key = KEY) {
+  let settingsObj: Record<string, unknown> = { ...(start.settingsObj ?? {}) };
   let entries: any[] = [...(start.entries ?? [])];
   let funds: any[] = [...(start.funds ?? [])];
   let qrCodes: any[] = [...(start.qrCodes ?? [])];
@@ -39,7 +41,7 @@ function fakeSheet(start: { entries?: unknown[]; funds?: unknown[]; qr?: boolean
     calls.push({ url, ...req });
     if (state.down) throw new TypeError('Failed to fetch');
     if (state.failNext > 0) { state.failNext--; throw new TypeError('Failed to fetch'); }
-    const reply = (body: any) => ({ ok: state.httpStatus === 200, status: state.httpStatus, json: async () => { if (state.html) throw new SyntaxError('<html>'); return body.ok ? { ...body, ...(start.fixed ? { fixedCosts } : {}), ...(start.jars ? { jars: jarList } : {}) } : body; } });
+    const reply = (body: any) => ({ ok: state.httpStatus === 200, status: state.httpStatus, json: async () => { if (state.html) throw new SyntaxError('<html>'); return body.ok ? { ...body, ...(start.fixed ? { fixedCosts } : {}), ...(start.jars ? { jars: jarList } : {}), ...(start.settings ? { settings: settingsObj } : {}) } : body; } });
     if (req.key !== key) return reply({ ok: false, error: 'Wrong secret key' });
     const upsert = (list: any[], row: any) => { const i = list.findIndex((r) => r.id === row.id); if (i >= 0) list[i] = row; else list.push(row); };
     if (start.jars && /^(putJar|delJar|putJarMove|delJarMove)$/.test(req.action)) {
@@ -52,6 +54,11 @@ function fakeSheet(start: { entries?: unknown[]; funds?: unknown[]; qr?: boolean
         const jar = jarList.find((j) => j.id === req.jarId);
         if (jar) upsert(jar.moves, req.move);
       } else jarList.forEach((j) => { j.moves = j.moves.filter((m: any) => m.id !== req.id); });
+      return reply({ ok: true, entries, funds, ...(start.qr ? { qr: { stamp: 'v' + version } } : {}) });
+    }
+    if (start.settings && req.action === 'putSettings') {
+      if (req.settings?.pinnedJar === 'REFUSE') return reply({ ok: false, error: 'Bad setting: the pinned jar is not valid.' });
+      settingsObj = { ...settingsObj, ...req.settings };
       return reply({ ok: true, entries, funds, ...(start.qr ? { qr: { stamp: 'v' + version } } : {}) });
     }
     if (start.fixed && (req.action === 'putFixed' || req.action === 'delFixed')) {
@@ -87,13 +94,15 @@ function fakeSheet(start: { entries?: unknown[]; funds?: unknown[]; qr?: boolean
   /** Someone else changed the Fixed costs tab. */
   const editFixed = (list: any[]) => { fixedCosts = list; };
   const editJars = (list: any[]) => { jarList = JSON.parse(JSON.stringify(list)); };
-  return { fetchFn, calls, inits, state, editQr, editFixed, editJars, get jarList() { return jarList; }, get fixedCosts() { return fixedCosts; }, get entries() { return entries; }, get funds() { return funds; }, get qrCodes() { return qrCodes; } };
+  const editSettings = (o: Record<string, unknown>) => { settingsObj = { ...o }; };
+  return { fetchFn, calls, inits, state, editQr, editFixed, editJars, editSettings, get settingsObj() { return settingsObj; }, get jarList() { return jarList; }, get fixedCosts() { return fixedCosts; }, get entries() { return entries; }, get funds() { return funds; }, get qrCodes() { return qrCodes; } };
 }
 
-function make(opts: { storage?: ReturnType<typeof memStorage>; sheet?: ReturnType<typeof fakeSheet>; local?: BudgetRecords; online?: boolean; sample?: boolean; qr?: QrCode[]; fixed?: FixedCost[]; jars?: Jar[] } = {}) {
+function make(opts: { storage?: ReturnType<typeof memStorage>; sheet?: ReturnType<typeof fakeSheet>; local?: BudgetRecords; online?: boolean; sample?: boolean; qr?: QrCode[]; fixed?: FixedCost[]; jars?: Jar[]; settings?: Settings } = {}) {
   const storage = opts.storage ?? memStorage();
   const sheet = opts.sheet ?? fakeSheet();
-  const env = { online: opts.online ?? true, sample: opts.sample ?? false, local: opts.local ?? { entries: [], funds: [] } as BudgetRecords, qr: opts.qr ?? [] as QrCode[], fixed: opts.fixed ?? [] as FixedCost[], jars: opts.jars ?? [] as Jar[] };
+  const env = { online: opts.online ?? true, sample: opts.sample ?? false, local: opts.local ?? { entries: [], funds: [] } as BudgetRecords, qr: opts.qr ?? [] as QrCode[], fixed: opts.fixed ?? [] as FixedCost[], jars: opts.jars ?? [] as Jar[], settings: opts.settings ?? { defaultBudget: null, budgets: {}, savedCategories: [], pinnedJar: null } as Settings };
+  const appliedSettings: Partial<Settings>[] = [];
   const applied: BudgetRecords[] = [];
   const appliedQr: QrCode[][] = [];
   const sync = new SheetSync({
@@ -109,8 +118,10 @@ function make(opts: { storage?: ReturnType<typeof memStorage>; sheet?: ReturnTyp
     applyFixed: (l) => { env.fixed = l; },
     getJars: () => env.jars,
     applyJars: (l) => { env.jars = l; },
+    getSettings: () => env.settings,
+    applySettings: (p) => { env.settings = { ...env.settings, ...p }; appliedSettings.push(p); },
   });
-  return { sync, storage, sheet, env, applied, appliedQr };
+  return { sync, storage, sheet, env, applied, appliedQr, appliedSettings };
 }
 
 /** Connect without asking (device or Sheet is empty, or the choice is made). */
@@ -881,6 +892,56 @@ describe('jars in the Sheet', () => {
     expect(JSON.parse(m.storage.getItem(JARS_SYNC_KEY)!)).toEqual({ support: 'old', merged: false });
   });
 
+  it('jars made while the script was old reach the Sheet, and another phone, once the script is updated', async () => {
+    const start: { entries: unknown[]; jars: boolean } = { entries: [], jars: false };
+    const sheet = fakeSheet(start);
+    const partner = await connected({ sheet, jars: [jar('p', { moves: [mv('m', 50)] })] });
+    await partner.sync.flush();
+    expect(partner.sync.getSnapshot().jars).toBe('old');
+    expect(sheet.jarList).toEqual([]);
+    start.jars = true; // the new Code.gs is deployed
+    await partner.sync.flush();
+    expect(partner.sync.getSnapshot().jars).toBe('on');
+    expect(sheet.jarList.map((j) => j.id)).toEqual(['p']);
+    expect(sheet.jarList[0].moves.map((x: any) => x.id)).toEqual(['m']);
+    const me = await connected({ sheet, jars: [] });
+    await me.sync.flush();
+    expect(me.env.jars.map((x) => x.id)).toEqual(['p']);
+    expect(me.env.jars[0].moves.map((x) => x.amount)).toEqual([50]);
+  });
+
+  it('Send to Google Sheet: an old script says exactly what to do and sends nothing', async () => {
+    const sheet = fakeSheet({ entries: [] });
+    const m = await connected({ sheet, jars: [jar('p', { moves: [mv('m')] })] });
+    const r = await m.sync.exportJars();
+    expect(r).toEqual({ ok: false, text: JARS_OLD_SCRIPT });
+    expect(m.sync.getSnapshot().jars).toBe('old');
+    expect(sent(sheet).every((a) => a === 'list')).toBe(true);
+    expect(m.env.jars.map((x) => x.id)).toEqual(['p']);
+  });
+
+  it('Send to Google Sheet: after the script is updated it uploads every jar, checks them, and syncs from then on', async () => {
+    const start: { entries: unknown[]; jars: boolean; jarList: unknown[] } = { entries: [], jars: false, jarList: [] };
+    const sheet = fakeSheet(start);
+    const m = await connected({ sheet, jars: [jar('p', { moves: [mv('m', 50)] }), jar('q')] });
+    await m.sync.flush();
+    expect(m.sync.getSnapshot().jars).toBe('old');
+    start.jars = true;
+    const r = await m.sync.exportJars();
+    expect(r.ok).toBe(true);
+    expect(r.text).toMatch(/^2 jars in your Google Sheet/);
+    expect(sheet.jarList.map((j) => j.id).sort()).toEqual(['p', 'q']);
+    expect(m.sync.getSnapshot()).toMatchObject({ jars: 'on', waiting: 0 });
+    // From then on a change goes straight to the Sheet.
+    m.sync.putJarMove('q', mv('n', 5));
+    await vi.waitFor(() => expect(sheet.jarList.find((j) => j.id === 'q').moves).toHaveLength(1));
+  });
+
+  it('Send to Google Sheet: not connected, or sample mode, sends nothing and says why', async () => {
+    const m = make({ jars: [jar('p')] });
+    expect(await m.sync.exportJars()).toEqual({ ok: false, text: 'Connect your Google Sheet first: Settings → Google Sheets.' });
+  });
+
   it('first sync joins jars by id and moves by move id (device wins) and uploads device-only items', async () => {
     const sheet = fakeSheet({ jars: true, jarList: [jar('s1', { moves: [mv('x')] }), jar('both', { name: 'Sheet copy', moves: [mv('a'), mv('only-sheet')] })] });
     const m = await connected({ sheet, jars: [jar('both', { name: 'Phone copy', moves: [mv('a'), mv('only-phone')] }), jar('p1', { moves: [mv('p')] })] });
@@ -955,5 +1016,131 @@ describe('jars in the Sheet', () => {
     m.sync.disconnect();
     expect(m.storage.getItem(JARS_SYNC_KEY)).toBeNull();
     expect(m.sync.getSnapshot().jars).toBe('unknown');
+  });
+});
+
+describe('settings sync (limits, saved categories, pinned jar)', () => {
+  const dev = (over: Partial<Settings> = {}): Settings => ({ defaultBudget: null, budgets: {}, savedCategories: [], pinnedJar: null, ...over });
+  const settingsCalls = (sheet: ReturnType<typeof fakeSheet>) => sheet.calls.filter((c) => c.action === 'putSettings');
+
+  it('an old script (no settings in its answers) is noted, and nothing is sent', async () => {
+    const sheet = fakeSheet({ jars: true, fixed: true });
+    const m = await connected({ sheet, settings: dev({ defaultBudget: 2000 }) });
+    await m.sync.flush();
+    expect(m.sync.getSnapshot().settings).toBe('old');
+    m.sync.putSettings({ defaultBudget: 1 });
+    expect(m.sync.waiting).toBe(0);
+    expect(settingsCalls(sheet)).toEqual([]);
+    expect(JSON.parse(m.storage.getItem(SETTINGS_SYNC_KEY)!)).toEqual({ support: 'old', merged: false });
+  });
+
+  it('"Unknown action" for putSettings turns it into old and drops the request', async () => {
+    const sheet = fakeSheet({ jars: true, fixed: true });
+    const m = await connected({ sheet, online: false });
+    m.sync.putSettings({ pinnedJar: 'j' });
+    expect(m.sync.waiting).toBe(1);
+    m.env.online = true;
+    await m.sync.flush();
+    expect(m.sync.getSnapshot().settings).toBe('old');
+    expect(m.sync.waiting).toBe(0);
+  });
+
+  it('first sync: the Sheet\'s keys replace the device\'s, device-only keys are uploaded once', async () => {
+    const sheet = fakeSheet({ jars: true, fixed: true, settings: true, settingsObj: { defaultBudget: 3000, savedCategories: ['Gym'] } });
+    const m = await connected({ sheet, settings: dev({ defaultBudget: 999, budgets: { '2026-12': 1500 }, savedCategories: ['Pets'], pinnedJar: 'j1' }) });
+    await m.sync.flush();
+    expect(m.appliedSettings[0]).toEqual({ defaultBudget: 3000, savedCategories: ['Gym'] });
+    expect(m.env.settings).toEqual(dev({ defaultBudget: 3000, budgets: { '2026-12': 1500 }, savedCategories: ['Gym'], pinnedJar: 'j1' }));
+    const ups = settingsCalls(sheet);
+    expect(ups).toHaveLength(1);
+    expect(ups[0].settings).toEqual({ budgets: { '2026-12': 1500 }, pinnedJar: 'j1' });
+    expect(sheet.settingsObj).toMatchObject({ defaultBudget: 3000, budgets: { '2026-12': 1500 }, pinnedJar: 'j1' });
+    expect(m.sync.getSnapshot()).toMatchObject({ settings: 'on', waiting: 0 });
+    expect(JSON.parse(m.storage.getItem(SETTINGS_SYNC_KEY)!)).toEqual({ support: 'on', merged: true });
+  });
+
+  it('first sync with nothing on the device uploads nothing and takes the Sheet\'s values', async () => {
+    const sheet = fakeSheet({ jars: true, fixed: true, settings: true, settingsObj: { budgets: { '2027-01': null }, pinnedJar: 'x' } });
+    const m = await connected({ sheet });
+    await m.sync.flush();
+    expect(settingsCalls(sheet)).toEqual([]);
+    expect(m.env.settings).toEqual(dev({ budgets: { '2027-01': null }, pinnedJar: 'x' }));
+  });
+
+  it('later pulls replace the device\'s values with the Sheet\'s and queue nothing', async () => {
+    const sheet = fakeSheet({ jars: true, fixed: true, settings: true, settingsObj: { defaultBudget: 100 } });
+    const m = await connected({ sheet });
+    await m.sync.flush();
+    sheet.editSettings({ defaultBudget: 250, savedCategories: ['A', 'B'], pinnedJar: 'p' });
+    sheet.calls.length = 0;
+    await m.sync.flush();
+    expect(m.sync.waiting).toBe(0);
+    expect(sheet.calls.map((c) => c.action)).toEqual(['list']);
+    expect(m.env.settings).toEqual(dev({ defaultBudget: 250, savedCategories: ['A', 'B'], pinnedJar: 'p' }));
+    // A device-only value that is not in the Sheet is not uploaded after the first merge.
+    m.env.settings = { ...m.env.settings, budgets: { '2026-12': 5 } };
+    await m.sync.flush();
+    expect(settingsCalls(sheet)).toEqual([]);
+  });
+
+  it('a change goes through the queue; sample mode queues nothing; a refused one is dropped', async () => {
+    const sheet = fakeSheet({ jars: true, fixed: true, settings: true });
+    const m = await connected({ sheet });
+    await m.sync.flush();
+    m.sync.putSettings({ defaultBudget: 1800, pinnedJar: 'j' });
+    await vi.waitFor(() => expect(m.sync.waiting).toBe(0));
+    expect(sheet.settingsObj).toEqual({ defaultBudget: 1800, pinnedJar: 'j' });
+    m.sync.putSettings({ pinnedJar: 'REFUSE' });
+    await vi.waitFor(() => expect(m.sync.waiting).toBe(0));
+    expect(m.sync.getSnapshot().settings).toBe('on');
+    m.env.sample = true;
+    m.sync.putSettings({ defaultBudget: 5 });
+    expect(m.sync.waiting).toBe(0);
+  });
+
+  it('offline: changes wait in the queue and are sent when back online', async () => {
+    const sheet = fakeSheet({ jars: true, fixed: true, settings: true });
+    const m = await connected({ sheet, online: false });
+    m.sync.putSettings({ savedCategories: ['Pets'] });
+    expect(m.sync.waiting).toBe(1);
+    m.env.online = true;
+    await m.sync.flush();
+    expect(sheet.settingsObj).toEqual({ savedCategories: ['Pets'] });
+  });
+
+  it('recheck flips old to on once the script has fixed costs, jars and settings; stays old until then', async () => {
+    const start: { jars: boolean; fixed: boolean; settings: boolean } = { jars: true, fixed: true, settings: false };
+    const sheet = fakeSheet(start);
+    const m = await connected({ sheet, settings: dev({ defaultBudget: 700 }) });
+    await m.sync.flush();
+    expect(m.sync.getSnapshot().settings).toBe('old');
+    expect(await m.sync.recheck()).toEqual({ ok: false, text: SCRIPT_OUT_OF_DATE });
+    expect(m.sync.getSnapshot().settings).toBe('old');
+    start.settings = true;
+    const r = await m.sync.recheck();
+    expect(r.ok).toBe(true);
+    expect(m.sync.getSnapshot()).toMatchObject({ fixed: 'on', jars: 'on', settings: 'on' });
+    expect(sheet.settingsObj).toEqual({ defaultBudget: 700 }); // the device's limit joined the Sheet
+  });
+
+  it('recheck: not connected, sample or offline say why and send nothing', async () => {
+    expect((await make().sync.recheck()).ok).toBe(false);
+    const m = await connected({ online: false });
+    expect(await m.sync.recheck()).toMatchObject({ ok: false, text: expect.stringMatching(/offline/) });
+    expect(m.sheet.calls).toEqual([]);
+    const s = await connected({ sample: true });
+    expect((await s.sync.recheck()).text).toMatch(/Sample/);
+  });
+
+  it('connecting to an old script marks settings old; disconnect forgets the state', async () => {
+    const sheet = fakeSheet({ jars: true, fixed: true });
+    const m = make({ sheet });
+    const check = await m.sync.inspect(CONF);
+    if (check.kind !== 'ready') throw new Error('expected ready');
+    expect(m.sync.finishConnect(check.conf, check.keep, check.remote)).toBeNull();
+    await vi.waitFor(() => expect(m.sync.getSnapshot().settings).toBe('old'));
+    m.sync.disconnect();
+    expect(m.storage.getItem(SETTINGS_SYNC_KEY)).toBeNull();
+    expect(m.sync.getSnapshot().settings).toBe('unknown');
   });
 });

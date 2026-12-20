@@ -43,18 +43,18 @@ export type BudgetRecords = { entries: Entry[]; funds: Fund[] };
 /** `kakibudget.preferences.v2`. Unknown fields (e.g. KakiBudget's `accent`) are kept, never dropped. */
 export type Prefs = {
   started: boolean;
-  /** Monthly limit used when a month has no override. */
+  /** Monthly limit used when a month has no override (kept in the Sheet's Settings tab). */
   defaultBudget: number | null;
-  /** Per-month limits keyed YYYY-MM; `null` means "no limit this month" even if a default exists. */
+  /** Per-month limits keyed YYYY-MM (kept in the Sheet's Settings tab); `null` means "no limit this month" even if a default exists. */
   budgets: Record<string, number | null>;
   hideAmounts: boolean;
   /** true = animations off. */
   reduceMotion: boolean;
   /** Monthly fixed costs (Internet, Astro...). */
   fixedCosts?: FixedCost[];
-  /** Categories the user added for the picker (names only; past expenses keep theirs). */
+  /** Categories the user added for the picker (names only; past expenses keep theirs). Kept in the Sheet's Settings tab. */
   savedCategories?: string[];
-  /** The jar shown in the card at the top of the Jars page (this device only). */
+  /** The jar shown in the card at the top of the Jars page (kept in the Sheet's Settings tab). */
   pinnedJar?: string;
   /** Savings jars. Device-only: never written as expenses and never sent to the Google Sheet. */
   jars?: Jar[];

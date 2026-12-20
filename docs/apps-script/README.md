@@ -47,3 +47,11 @@ To turn it on, paste the new `Code.gs` and **redeploy as a new version** (*Deplo
 On the first sync after that, this device's jars are joined with the Sheet's by id (jars by id, moves by move id; this device's copy wins on a clash) and anything only on this device is uploaded. After that the Sheet's jars are the ones every phone follows.
 
 Two tabs are made when the first jar is saved: **Jars** is `id | name | emoji | color | goal | created | updated`, and **Jar moves** is `id | jarId | date | amount | note | updated`, one row per deposit (positive) or spending (negative), so two phones adding to the same jar never overwrite each other. You can edit rows by hand; rows that make no sense are ignored, and moves whose jar is gone are left out.
+
+## Settings and "Sheet-first" (saving needs a connected, up-to-date Sheet)
+
+KakiBudget now saves nothing real until a Google Sheet is connected, and pauses saving while the connected script is older than the app (the app then shows the exact update steps and a **Check again** button). To update, paste the new `Code.gs` and redeploy as a new version (*Manage deployments → Edit → Version: New version → Deploy*, not *New deployment*).
+
+The updated script adds a **Settings** tab (made when the first setting is saved): `key | value | updated`, one row per setting, the value as JSON text. The keys are `defaultBudget` (monthly limit, a number or `null`), `budgets` (limits per month, e.g. `{"2026-12":2500}`; `null` = no limit that month), `savedCategories` (list of names) and `pinnedJar` (a jar id or `null`). The app reads and writes them, so every phone shares the same limits, categories and pinned jar; you can edit the rows by hand (rows that make no sense are ignored). Everything else (hide amounts, reduce motion, quest progress) stays on each device.
+
+New people do not paste the script themselves: they copy a ready-made template Sheet. See [TEMPLATE.md](TEMPLATE.md) for how the owner makes it. A copied Sheet gets its own secret key the first time **KakiBudget → Show secret key** is used; the script remembers which Sheet its key was made for and never shares it with a copy.

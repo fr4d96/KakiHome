@@ -71,7 +71,7 @@ describe('parity with app.js', () => {
     expect(deleteEntryMessage('Lunch', 'RM 12.00', true)).toBe('Delete Lunch (RM 12.00)? This also deletes it from your Google Sheet.');
     expect(deleteFundMessage('Gold', 'RM 7,000.00', true)).toBe('Delete Gold (RM 7,000.00)? This also removes it from your Sheet.');
     expect(entrySaveNote(false, true)).toBe('Saved locally first, then sent to your Sheet.');
-    expect(entrySaveNote(false, false)).toBe('Saved on this device. A little less to remember.');
+    expect(entrySaveNote(false, false)).toBe('Connect your Google Sheet to save. Nothing is saved until then.');
     expect(entrySaveNote(true, true)).toBe('Sample mode. Your real data is untouched.');
   });
 });

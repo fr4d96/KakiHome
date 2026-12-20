@@ -23,8 +23,11 @@
  * "Jars" (id, name, emoji, color, goal, created, updated: one row per jar) and "Jar moves"
  * (id, jarId, date, amount, note, updated: one row per deposit or spending, a spending is negative).
  * Every answer of an updated script also carries jars: [...], each jar with its moves nested.
+ * Since the Sheet-first update there is a seventh tab, "Settings" (made when the first setting is saved): key, value,
+ * updated. Four rows at most: defaultBudget, budgets (monthly limits), savedCategories and pinnedJar, each value as JSON
+ * text. Every answer of an updated script also carries settings: {...}. Without this update the app pauses saving.
  * After pasting this file you must redeploy: Deploy → Manage deployments → Edit → Version: New version → Deploy.
- * Until you do, jars stay on each device and nothing else changes.
+ * Until you do, KakiBudget 2.4.4 and later shows "script is out of date" and pauses saving (nothing is lost).
  */
 
 var ENTRY_TAB = 'Expenses';
@@ -42,6 +45,10 @@ var JAR_TAB = 'Jars';
 var JAR_HEADERS = ['id', 'name', 'emoji', 'color', 'goal', 'created', 'updated'];
 var MOVE_TAB = 'Jar moves';
 var MOVE_HEADERS = ['id', 'jarId', 'date', 'amount', 'note', 'updated'];
+var SETTINGS_TAB = 'Settings';
+var SETTINGS_HEADERS = ['key', 'value', 'updated'];
+var SETTING_KEYS = ['defaultBudget', 'budgets', 'savedCategories', 'pinnedJar'];
+var SHEET_ID_PROP = 'SHEET_ID';   // which Sheet the secret key was made for
 var MAX_AMOUNT = 999999999.99;
 
 // ---------- menu in the sheet ----------
@@ -52,13 +59,23 @@ function onOpen() {
     .addToUi();
 }
 
+/** The secret key of THIS Sheet. A copy of a Sheet may carry the original's key along: it is replaced, so copies never share one. */
+function ownKey_(props) {
+  var key = props.getProperty(KEY_PROP);
+  var owner = props.getProperty(SHEET_ID_PROP);
+  var id = SpreadsheetApp.getActive().getId();
+  if (key && owner && owner !== id) return null;
+  return key;
+}
+
 function showSecretKey() {
   var props = PropertiesService.getScriptProperties();
-  var key = props.getProperty(KEY_PROP);
+  var key = ownKey_(props);
   if (!key) {
     key = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 8);
     props.setProperty(KEY_PROP, key);
   }
+  props.setProperty(SHEET_ID_PROP, SpreadsheetApp.getActive().getId());
   readTable_(ENTRY_TAB, ENTRY_HEADERS); // creates the tabs on first run
   readTable_(FUND_TAB, FUND_HEADERS);
   SpreadsheetApp.getUi().alert('KakiBudget secret key',
@@ -81,7 +98,7 @@ function doPost(e) {
   var req;
   try { req = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'Bad request' }); }
 
-  var key = PropertiesService.getScriptProperties().getProperty(KEY_PROP);
+  var key = ownKey_(PropertiesService.getScriptProperties());
   if (!key) return json_({ ok: false, error: 'No secret key yet. In the sheet, open KakiBudget → Show secret key.' });
   if (req.key !== key) return json_({ ok: false, error: 'Wrong secret key' });
 
@@ -140,13 +157,15 @@ function doPost(e) {
         writeTab_(MOVE_TAB, MOVE_HEADERS, moveList); break;
       case 'delJarMove':
         writeTab_(MOVE_TAB, MOVE_HEADERS, readMoveRows_().filter(function (m) { return m.id !== String(req.id); })); break;
+      case 'putSettings':
+        writeSettings_(req.settings); break;
       default:
         return json_({ ok: false, error: 'Unknown action: ' + req.action });
     }
     if (changedEntries) writeTable_(ENTRY_TAB, ENTRY_HEADERS, entries);
     if (changedFunds) writeTable_(FUND_TAB, FUND_HEADERS, funds);
     if (qrChanged) { SpreadsheetApp.flush(); qrAfter = qrStamp_(); }
-    var out = { ok: true, entries: entries, funds: funds, qr: { stamp: qrAfter }, fixedCosts: readFixed_(), jars: readJars_() };
+    var out = { ok: true, entries: entries, funds: funds, qr: { stamp: qrAfter }, fixedCosts: readFixed_(), jars: readJars_(), settings: readSettings_() };
     if (qrChanged) out.qr.prev = qrBefore; // lets the app tell its own change from someone else's
     if (qrCodes) out.qrCodes = qrCodes;
     return json_(out);
@@ -516,4 +535,58 @@ function writeTab_(tab, headers, list) {
   sheet.getRange(1, 1, out.length, headers.length).setValues(out);
   sheet.setFrozenRows(1);
   sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
+}
+
+// ---------- settings ----------
+/** One setting from the app, checked. Errors start with "Bad setting" so the app knows not to retry. */
+function cleanSetting_(key, v) {
+  var ok = function (n) { return typeof n === 'number' && isFinite(n) && n >= 0 && n <= MAX_AMOUNT; };
+  if (key === 'defaultBudget') {
+    if (v === null) return null;
+    if (!ok(v)) throw new Error('Bad setting: the default limit must be an amount.');
+    return Math.round(v * 100) / 100;
+  }
+  if (key === 'budgets') {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('Bad setting: budgets must be a list of months.');
+    var out = {};
+    Object.keys(v).forEach(function (m) {
+      if (!/^\d{4}-\d{2}$/.test(m) || (v[m] !== null && !ok(v[m]))) throw new Error('Bad setting: a monthly limit is not valid.');
+      out[m] = v[m] === null ? null : Math.round(v[m] * 100) / 100;
+    });
+    return out;
+  }
+  if (key === 'savedCategories') {
+    if (!Array.isArray(v) || v.length > 200) throw new Error('Bad setting: saved categories must be a list.');
+    return v.map(function (c) {
+      if (typeof c !== 'string') throw new Error('Bad setting: a category must be text.');
+      return c.trim().slice(0, 100);
+    }).filter(function (c) { return c !== ''; });
+  }
+  if (key === 'pinnedJar') {
+    if (v === null || v === '') return null;
+    if (typeof v !== 'string' || v.length > 100) throw new Error('Bad setting: the pinned jar is not valid.');
+    return v;
+  }
+  throw new Error('Bad setting: unknown setting ' + key + '.');
+}
+
+/** Every setting in the tab as {key: value}. Rows that make no sense are skipped (and left in the tab). Nothing is created. */
+function readSettings_() {
+  var out = {};
+  readRawRows_(SETTINGS_TAB, SETTINGS_HEADERS).forEach(function (r) {
+    if (SETTING_KEYS.indexOf(r.key) < 0) return;
+    try { out[r.key] = cleanSetting_(r.key, JSON.parse(r.value)); } catch (err) { /* a hand-typed value that makes no sense */ }
+  });
+  return out;
+}
+
+/** Save the keys of a patch (all checked first: nothing is written when one is bad). Other keys stay as they were. */
+function writeSettings_(patch) {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('Bad setting: nothing to save.');
+  var clean = {};
+  Object.keys(patch).forEach(function (k) { clean[k] = cleanSetting_(k, patch[k]); });
+  var now = new Date().toISOString();
+  var rows = readRawRows_(SETTINGS_TAB, SETTINGS_HEADERS).filter(function (r) { return SETTING_KEYS.indexOf(r.key) >= 0 && !(r.key in clean); });
+  Object.keys(clean).forEach(function (k) { rows.push({ key: k, value: JSON.stringify(clean[k]), updated: now }); });
+  writeTab_(SETTINGS_TAB, SETTINGS_HEADERS, rows);
 }

@@ -1,4 +1,5 @@
 import { cleanFixedCosts, cleanJars, cleanQrCodes, mergeQr, normalise } from './backup';
+import { cleanSettings, hasValue, SETTING_KEYS, type Settings } from './settings';
 import type { BudgetAction } from './store';
 import type { BudgetRecords, Entry, FixedCost, Fund, Jar, JarMove, QrCode } from './types';
 
@@ -10,7 +11,9 @@ import type { BudgetRecords, Entry, FixedCost, Fund, Jar, JarMove, QrCode } from
  * delFund / replace, and since KakiHome 2.2.0 also listQr / putQr / delQr (payment QR codes, `docs/apps-script/Code.gs`).
  * Every request carries the secret `key`; every answer is `{ok, entries, funds}` or `{ok: false, error}`. An updated
  * script adds `qr: {stamp}` to every answer; an older one has no `qr`, and QR codes then simply stay on the device.
- * Budgets and preferences are device-only and never sent.
+ * Since the Sheet-first update every answer also carries `settings` (monthly limits, saved categories, pinned jar: the
+ * Settings tab); a script without it is "out of date" and the app pauses saving until it is updated. Other preferences
+ * (hide amounts, reduce motion, quests) stay on the device.
  */
 
 /** Same keys as KakiBudget, so values written by either app are understood by the other. */
@@ -22,6 +25,8 @@ export const QR_SYNC_KEY = 'kakibudget.qr-sync.v1';
 export const FIXED_SYNC_KEY = 'kakibudget.fixed-sync.v1';
 /** KakiHome only: whether the Sheet's script keeps savings jars, and whether this device has joined its jars with it. */
 export const JARS_SYNC_KEY = 'kakibudget.jars-sync.v1';
+/** KakiHome only: whether the Sheet's script keeps the settings (limits, saved categories, pinned jar), and whether this device has joined its settings with it. */
+export const SETTINGS_SYNC_KEY = 'kakibudget.settings-sync.v1';
 /** Largest image a QR code may have to be kept in the Sheet (Code.gs refuses bigger; it splits images over cells). */
 export const QR_SHEET_MAX = 1_000_000;
 export const TIMEOUT_MS = 20000;
@@ -44,10 +49,11 @@ export type SheetOp =
   | { action: 'putJar'; jar: Omit<Jar, 'moves'> }
   | { action: 'delJar'; id: string }
   | { action: 'putJarMove'; jarId: string; move: JarMove }
-  | { action: 'delJarMove'; id: string };
+  | { action: 'delJarMove'; id: string }
+  | { action: 'putSettings'; settings: Partial<Settings> };
 
 /** `qr` comes only from an updated Code.gs: the QR tab's fingerprint, and for putQr / delQr the one from before. */
-export type SheetResponse = { ok: true; entries: unknown[]; funds?: unknown[]; qr?: { stamp: string; prev?: string }; qrCodes?: unknown[]; fixedCosts?: unknown[]; jars?: unknown[] };
+export type SheetResponse = { ok: true; entries: unknown[]; funds?: unknown[]; qr?: { stamp: string; prev?: string }; qrCodes?: unknown[]; fixedCosts?: unknown[]; jars?: unknown[]; settings?: Record<string, unknown> };
 
 /** Does the connected Sheet keep QR codes? 'unknown' until it has answered once. */
 export type QrSupport = 'unknown' | 'on' | 'old';
@@ -70,6 +76,13 @@ const JAR_ACTIONS = new Set(['putJar', 'delJar', 'putJarMove', 'delJarMove']);
 export const isJarOp = (op: { action: string }): boolean => JAR_ACTIONS.has(op.action);
 /** A jar request the Sheet will never accept: an old script, or a jar or move it refuses. Dropped instead of retried. */
 const permanentJarError = (msg: string): boolean => /^Unknown action|^Bad jar/.test(msg);
+/** Does the connected Sheet keep the settings? 'unknown' until it has answered once. */
+export type SettingsSupport = 'unknown' | 'on' | 'old';
+
+export const isSettingsOp = (op: { action: string }): boolean => op.action === 'putSettings';
+/** A settings request the Sheet will never accept: an old script, or a value it refuses. Dropped instead of retried. */
+const permanentSettingsError = (msg: string): boolean => /^Unknown action|^Bad setting/.test(msg);
+const isSettingsAnswer = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 /** A code small and clean enough to keep in the Sheet. */
 export const qrSheetable = (q: QrCode): boolean => q.image.length <= QR_SHEET_MAX && cleanQrCodes([q]).length === 1;
 
@@ -81,6 +94,13 @@ export type FetchFn = (url: string, init: RequestInit) => Promise<Pick<Response,
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** Shown when the Sheet's Apps Script is older than this app: exactly what to do in the Sheet. Saving waits until it is updated. */
+export const SCRIPT_OUT_OF_DATE =
+  "Your Sheet's Apps Script is the old version, so saving is paused. In the Sheet: Extensions → Apps Script, " +
+  'paste in the new Code.gs and save, then Deploy → Manage deployments → ✎ Edit → Version: New version → Deploy ' +
+  '(not "New deployment": that makes a new link). Then tap Check again. Everything is safe on this phone.';
+export const JARS_OLD_SCRIPT = SCRIPT_OUT_OF_DATE;
 
 /** app.js `validSyncURL`: https, script.google.com or script.googleusercontent.com, no credentials, no port. */
 export function validSyncUrl(value: unknown): boolean {
@@ -192,6 +212,19 @@ export function readJarsSync(storage: Pick<Storage, 'getItem'> | null): JarSyncS
 /** A jar without its moves (what putJar carries). */
 const jarFields = (j: Jar): Omit<Jar, 'moves'> => ({ id: j.id, name: j.name, emoji: j.emoji, color: j.color, goal: j.goal, created: j.created });
 
+type SettingsSyncState = { support: SettingsSupport; merged: boolean };
+const SETTINGS_FRESH: SettingsSyncState = { support: 'unknown', merged: false };
+
+/** What this device knows about the Sheet's settings. */
+export function readSettingsSync(storage: Pick<Storage, 'getItem'> | null): SettingsSyncState {
+  try {
+    const raw = storage?.getItem(SETTINGS_SYNC_KEY);
+    const v = raw == null ? null : JSON.parse(raw);
+    const support = v?.support === 'on' || v?.support === 'old' ? v.support : 'unknown';
+    return { support, merged: support === 'on' && v?.merged === true };
+  } catch { return { ...SETTINGS_FRESH }; }
+}
+
 type QrSyncState = { stamp: string | null; support: QrSupport };
 const QR_FRESH: QrSyncState = { stamp: null, support: 'unknown' };
 
@@ -221,7 +254,7 @@ export type ConnectCheck =
   | { kind: 'choice'; conf: SheetConfig; remote: Remote; sheet: Counts; device: Counts; text: string };
 
 /** The Sheet's answer, cleaned the way app.js does (`normalise(remote, true)`). */
-export type Remote = BudgetRecords & { skipped: string[]; qr?: SheetResponse['qr']; fixedCosts?: unknown[]; jars?: unknown[] };
+export type Remote = BudgetRecords & { skipped: string[]; qr?: SheetResponse['qr']; fixedCosts?: unknown[]; jars?: unknown[]; settings?: Record<string, unknown> };
 
 export type SheetSyncOptions = {
   storage: KV | null;
@@ -246,10 +279,14 @@ export type SheetSyncOptions = {
   getJars?: () => Jar[];
   /** Replace this device's jars with the Sheet's (must not queue anything). */
   applyJars?: (list: Jar[]) => void;
+  /** This device's limits, saved categories and pinned jar right now. */
+  getSettings?: () => Settings;
+  /** Replace those on this device with the Sheet's (must not queue anything). Only the keys given. */
+  applySettings?: (s: Partial<Settings>) => void;
   timeoutMs?: number;
 };
 
-export type SyncSnapshot = { connected: boolean; status: SyncStatus; waiting: number; syncing: boolean; qr: QrSupport; fixed: FixedSupport; jars: JarSupport };
+export type SyncSnapshot = { connected: boolean; status: SyncStatus; waiting: number; syncing: boolean; qr: QrSupport; fixed: FixedSupport; jars: JarSupport; settings: SettingsSupport };
 
 /** The sync engine. Subscribe with `subscribe` / `getSnapshot` (works with `useSyncExternalStore`). */
 export class SheetSync {
@@ -258,6 +295,7 @@ export class SheetSync {
   private qr: QrSyncState;
   private fixed: FixedSyncState;
   private jars: JarSyncState;
+  private settings: SettingsSyncState;
   private syncing = false;
   private status: SyncStatus;
   private snap: SyncSnapshot;
@@ -269,6 +307,7 @@ export class SheetSync {
     this.qr = readQrSync(o.storage);
     this.fixed = readFixedSync(o.storage);
     this.jars = readJarsSync(o.storage);
+    this.settings = readSettingsSync(o.storage);
     this.status = this.conf ? READY : SAVED_HERE;
     this.snap = this.makeSnap();
   }
@@ -280,7 +319,7 @@ export class SheetSync {
   get waiting(): number { return this.queue.length; }
 
   private makeSnap(): SyncSnapshot {
-    return { connected: !!this.conf, status: this.status, waiting: this.queue.length, syncing: this.syncing, qr: this.qr.support, fixed: this.fixed.support, jars: this.jars.support };
+    return { connected: !!this.conf, status: this.status, waiting: this.queue.length, syncing: this.syncing, qr: this.qr.support, fixed: this.fixed.support, jars: this.jars.support, settings: this.settings.support };
   }
   private emit() {
     this.snap = this.makeSnap();
@@ -324,6 +363,18 @@ export class SheetSync {
     try { this.o.storage?.setItem(JARS_SYNC_KEY, JSON.stringify(this.jars)); } catch { /* only costs one more merge */ }
   }
 
+  private setSettings(next: Partial<SettingsSyncState>) {
+    this.settings = { ...this.settings, ...next };
+    try { this.o.storage?.setItem(SETTINGS_SYNC_KEY, JSON.stringify(this.settings)); } catch { /* only costs one more merge */ }
+  }
+
+  /** The Sheet answered without `settings`: its script predates them. They stay on this device; nothing is sent. */
+  private settingsOld() {
+    this.queue = this.queue.filter((op) => !isSettingsOp(op));
+    this.saveQueue();
+    this.setSettings({ support: 'old', merged: false });
+  }
+
   /** The Sheet answered without `jars`: its script predates them. They stay on this device; nothing is sent. */
   private jarsOld() {
     this.queue = this.queue.filter((op) => !isJarOp(op));
@@ -347,11 +398,13 @@ export class SheetSync {
     const qrOp = isQrOp(op);
     const fixedOp = isFixedOp(op);
     const jarOp = isJarOp(op);
+    const settingsOp = isSettingsOp(op);
+    if (settingsOp && (this.settings.support === 'old' || this.o.disabled())) return;
     if (fixedOp && (this.fixed.support === 'old' || this.o.disabled())) return;
     if (jarOp && (this.jars.support === 'old' || this.o.disabled())) return;
-    if (qrOp ? this.qr.support === 'old' : !fixedOp && !jarOp && this.o.disabled()) return;
+    if (qrOp ? this.qr.support === 'old' : !fixedOp && !jarOp && !settingsOp && this.o.disabled()) return;
     if (op.action === 'putQr' && !qrSheetable(op.code)) return;
-    if (op.action === 'replace') this.queue = this.queue.filter((x) => isQrOp(x) || isFixedOp(x) || isJarOp(x));
+    if (op.action === 'replace') this.queue = this.queue.filter((x) => isQrOp(x) || isFixedOp(x) || isJarOp(x) || isSettingsOp(x));
     this.queue.push(clone(op));
     this.saveQueue();
     this.emit();
@@ -373,6 +426,80 @@ export class SheetSync {
   putFixed(fixed: FixedCost): void { this.queueOperation({ action: 'putFixed', fixed }); }
   /** A fixed cost was deleted on this device. */
   delFixed(id: string): void { this.queueOperation({ action: 'delFixed', id }); }
+
+  /** Ask the script again right now (even if it was old before) and note what it keeps. Returns its answer. */
+  private async askScript(conf: SheetConfig): Promise<SheetResponse | null> {
+    const res = await callSheet(this.o.fetch, { action: 'list' }, conf, this.o.timeoutMs);
+    if (this.conf !== conf) return null;
+    if (!Array.isArray(res.fixedCosts)) { if (this.fixed.support !== 'old') this.fixedOld(); } else if (this.fixed.support !== 'on') this.setFixed({ support: 'on', merged: false });
+    if (!Array.isArray(res.jars)) { if (this.jars.support !== 'old') this.jarsOld(); } else if (this.jars.support !== 'on') this.setJars({ support: 'on', merged: false });
+    if (!isSettingsAnswer(res.settings)) { if (this.settings.support !== 'old') this.settingsOld(); } else if (this.settings.support !== 'on') this.setSettings({ support: 'on', merged: false });
+    this.emit();
+    return res;
+  }
+
+  /** Why a check cannot run right now, or null. */
+  private cannotCheck(what: string): string | null {
+    if (!this.conf) return 'Connect your Google Sheet first: Settings → Google Sheets.';
+    if (this.o.disabled()) return `Sample ${what} are never sent to your Sheet. Tap "Make it yours" first.`;
+    if (!this.o.isOnline()) return `You're offline. Your ${what} are safe on this phone; try again when you're back online.`;
+    return null;
+  }
+
+  /**
+   * "Check again" after the Sheet's script was updated: ask it afresh and, when it now knows fixed costs, jars and
+   * settings, flip 'old' to 'on' so saving is allowed again (and join this device's data with the Sheet). Never throws.
+   */
+  async recheck(): Promise<{ ok: boolean; text: string }> {
+    const conf = this.conf;
+    const blocked = this.cannotCheck('changes');
+    if (!conf || blocked) return { ok: false, text: blocked ?? '' };
+    while (this.syncing) await new Promise((r) => setTimeout(r, 50));
+    try {
+      const res = await this.askScript(conf);
+      if (!res) return { ok: false, text: 'The Sheet connection changed. Try again.' };
+      if (this.fixed.support === 'old' || this.jars.support === 'old' || this.settings.support === 'old') return { ok: false, text: SCRIPT_OUT_OF_DATE };
+      await this.flush();
+      return { ok: true, text: 'Your Sheet is up to date. You can save again.' };
+    } catch (err) {
+      return { ok: false, text: 'Could not reach your Sheet: ' + (err as Error).message + '. Everything is safe on this phone.' };
+    }
+  }
+
+  /**
+   * "Send jars to Google Sheet": ask the script again right now (even if it was old before), join this device's jars
+   * with the Sheet's, upload what the Sheet lacks, then read the Sheet back and check every jar is there.
+   * From then on the Sheet is the jars' home, as for every synced jar. Never throws.
+   */
+  async exportJars(): Promise<{ ok: boolean; text: string }> {
+    const conf = this.conf;
+    const blocked = this.cannotCheck('jars');
+    if (!conf || blocked) return { ok: false, text: blocked ?? '' };
+    while (this.syncing) await new Promise((r) => setTimeout(r, 50));
+    try {
+      const res = await this.askScript(conf);
+      if (!res) return { ok: false, text: 'The Sheet connection changed. Try again.' };
+      if (!Array.isArray(res.jars)) return { ok: false, text: SCRIPT_OUT_OF_DATE };
+      this.setJars({ merged: false }); // join both lists again, whatever happened before
+      this.emit();
+      await this.flush();
+      const check = await callSheet(this.o.fetch, { action: 'list' }, conf, this.o.timeoutMs);
+      const there = new Set(cleanJars(check.jars).map((j) => j.id));
+      const local = this.o.getJars?.() ?? [];
+      const missing = local.filter((j) => !there.has(j.id));
+      if (missing.length) {
+        const why = this.status.kind === 'warn' && this.status.detail ? ` (${this.status.detail})` : '';
+        return { ok: false, text: `${plural(missing.length, 'jar')} did not reach your Sheet yet${why}. Your jars are safe on this phone; try again.` };
+      }
+      const n = there.size;
+      return { ok: true, text: n ? `${plural(n, 'jar')} in your Google Sheet. From now on, jar changes go straight to it.` : 'Your Google Sheet is ready for jars. New jars go straight to it.' };
+    } catch (err) {
+      return { ok: false, text: 'Could not reach your Sheet: ' + (err as Error).message + '. Your jars are safe on this phone.' };
+    }
+  }
+
+  /** A limit, the saved categories or the pinned jar changed on this device (only the keys that changed). */
+  putSettings(settings: Partial<Settings>): void { this.queueOperation({ action: 'putSettings', settings }); }
 
   /** A jar was added or changed on this device (its fields only; moves go one by one). */
   putJar(jar: Jar): void { this.queueOperation({ action: 'putJar', jar: jarFields(jar) }); }
@@ -424,10 +551,11 @@ export class SheetSync {
             // An old script, or a code / fixed cost / jar it refuses: that request can never succeed, so it must not hold up the rest.
             const fixedOp = isFixedOp(op);
             const jarOp = isJarOp(op);
-            const permanent = fixedOp ? permanentFixedError : jarOp ? permanentJarError : permanentQrError;
-            if (!(err instanceof SheetError) || !(fixedOp || jarOp || isQrOp(op)) || !permanent(err.message)) throw err;
+            const settingsOp = isSettingsOp(op);
+            const permanent = fixedOp ? permanentFixedError : jarOp ? permanentJarError : settingsOp ? permanentSettingsError : permanentQrError;
+            if (!(err instanceof SheetError) || !(fixedOp || jarOp || settingsOp || isQrOp(op)) || !permanent(err.message)) throw err;
             if (this.conf !== conf) return;
-            if (/^Unknown action/.test(err.message)) { if (fixedOp) this.fixedOld(); else if (jarOp) this.jarsOld(); else this.qrOld(); }
+            if (/^Unknown action/.test(err.message)) { if (fixedOp) this.fixedOld(); else if (jarOp) this.jarsOld(); else if (settingsOp) this.settingsOld(); else this.qrOld(); }
             else if (this.queue[0] === op) { this.queue.shift(); this.saveQueue(); }
             this.emit();
             continue;
@@ -438,6 +566,7 @@ export class SheetSync {
           this.noteQr(res, op);
           this.noteFixed(res);
           this.noteJars(res);
+          this.noteSettings(res);
         }
         if (!out) {
           out = await callSheet(this.o.fetch, { action: 'list' }, conf, this.o.timeoutMs);
@@ -445,6 +574,7 @@ export class SheetSync {
           this.noteQr(out, { action: 'list' });
           this.noteFixed(out);
           this.noteJars(out);
+          this.noteSettings(out);
         }
         if (this.queue.length) continue;
         // The Sheet's QR codes changed since this device last took them: fetch them (only then: they are big).
@@ -457,6 +587,7 @@ export class SheetSync {
         }
         if (!this.takeFixed(out)) continue; // fixed costs only on this device were queued for upload: send them first
         if (!this.takeJars(out)) continue; // jars or moves only on this device were queued for upload: send them first
+        if (!this.takeSettings(out)) continue; // settings only on this device were queued for upload: send them first
         this.applyRemote(normalise(out, true));
         break;
       }
@@ -545,6 +676,42 @@ export class SheetSync {
     return true;
   }
 
+  /** Learn from an answer whether the script keeps the settings. */
+  private noteSettings(res: SheetResponse) {
+    if (!isSettingsAnswer(res.settings)) { if (this.settings.support !== 'old') this.settingsOld(); return; }
+    if (this.settings.support !== 'on') this.setSettings({ support: 'on', merged: false });
+  }
+
+  /**
+   * Take the Sheet's settings (the Sheet is the source of truth). The first time with this Sheet, the Sheet's keys
+   * replace this device's and the keys the Sheet lacks keep this device's value, which is queued for upload (one
+   * `putSettings`); returns false when it queued one. On later pulls the Sheet's values replace this device's, and
+   * nothing is ever queued.
+   */
+  private takeSettings(res: SheetResponse): boolean {
+    if (this.settings.support !== 'on' || !isSettingsAnswer(res.settings)) return true;
+    const remote = cleanSettings(res.settings);
+    const local = this.o.getSettings?.() ?? null;
+    if (!local) return true;
+    const changed: Partial<Settings> = {};
+    for (const k of SETTING_KEYS) if (k in remote && JSON.stringify(remote[k]) !== JSON.stringify(local[k])) (changed as Record<string, unknown>)[k] = remote[k];
+    if (!this.settings.merged) {
+      const up: Partial<Settings> = {};
+      for (const k of SETTING_KEYS) if (!(k in remote) && hasValue(local, k)) (up as Record<string, unknown>)[k] = local[k];
+      this.setSettings({ merged: true });
+      if (Object.keys(changed).length) this.o.applySettings?.(changed);
+      if (Object.keys(up).length) {
+        this.queue.push(clone({ action: 'putSettings', settings: up } as SheetOp));
+        this.saveQueue();
+        this.emit();
+        return false;
+      }
+      return true;
+    }
+    if (Object.keys(changed).length) this.o.applySettings?.(changed);
+    return true;
+  }
+
   /** Learn from an answer whether the script keeps QR codes, and keep step with our own QR changes. */
   private noteQr(res: SheetResponse, op: SheetOp) {
     const qr = res.qr && typeof res.qr.stamp === 'string' ? res.qr : null;
@@ -594,6 +761,7 @@ export class SheetSync {
       this.qr = readQrSync(this.o.storage);
       this.fixed = readFixedSync(this.o.storage);
       this.jars = readJarsSync(this.o.storage);
+      this.settings = readSettingsSync(this.o.storage);
       this.status = this.conf ? READY : SAVED_HERE;
     }
     this.emit();
@@ -607,7 +775,7 @@ export class SheetSync {
     if (problem) return { kind: 'error', message: problem };
     try {
       const res = await callSheet(this.o.fetch, { action: 'list' }, conf, this.o.timeoutMs);
-      const remote: Remote = { ...normalise(res, true), qr: res.qr, fixedCosts: res.fixedCosts, jars: res.jars };
+      const remote: Remote = { ...normalise(res, true), qr: res.qr, fixedCosts: res.fixedCosts, jars: res.jars, settings: res.settings };
       const local = this.o.getRecords();
       const sheet = { entries: remote.entries.length, funds: remote.funds.length };
       const device = { entries: local.entries.length, funds: local.funds.length };
@@ -640,6 +808,7 @@ export class SheetSync {
       this.conf = { url: conf.url, key: conf.key };
       this.queue = [];
       this.saveQueue();
+      this.setSettings({ ...SETTINGS_FRESH }); // settings are joined on the next sync too
       this.setJars({ ...JARS_FRESH }); // jars are joined by id on the next sync too
       this.setFixed({ ...FIXED_FRESH }); // fixed costs are joined by id on the next sync, like QR codes
       this.setQr({ ...QR_FRESH }); // QR codes are merged, not chosen: the next sync joins both lists
@@ -648,7 +817,8 @@ export class SheetSync {
         // An updated script: join the QR lists now. An old one: QR codes stay here, and there is nothing to send.
         if (!remote.fixedCosts) this.fixedOld();
         if (!remote.jars) this.jarsOld();
-        if (remote.qr || remote.fixedCosts || remote.jars) void this.flush(); else this.qrOld();
+        if (!isSettingsAnswer(remote.settings)) this.settingsOld();
+        if (remote.qr || remote.fixedCosts || remote.jars || remote.settings) void this.flush(); else this.qrOld();
       } else {
         this.setStatus('Connection ready', 'idle');
         const { entries, funds } = this.o.getRecords();
@@ -668,6 +838,7 @@ export class SheetSync {
       this.o.storage?.removeItem(QR_SYNC_KEY);
       this.o.storage?.removeItem(FIXED_SYNC_KEY);
       this.o.storage?.removeItem(JARS_SYNC_KEY);
+      this.o.storage?.removeItem(SETTINGS_SYNC_KEY);
     } catch {
       return 'Could not update browser storage.';
     }
@@ -676,6 +847,7 @@ export class SheetSync {
     this.qr = { ...QR_FRESH };
     this.fixed = { ...FIXED_FRESH };
     this.jars = { ...JARS_FRESH };
+    this.settings = { ...SETTINGS_FRESH };
     this.setStatus('Saved on this device', 'local');
     return null;
   }
