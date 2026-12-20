@@ -733,8 +733,10 @@ h1 span { color: var(--sun); }
 
 /* No page scrolling: pin the document so a vertical swipe neither scrolls nor
    rubber-bands it. .app fills the screen; it can only scroll if its content truly
-   overflows (very short phones), and never bounces. Sheets keep their own scroll. */
-html, body { position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none; }
+   overflows (very short phones), and never bounces. Sheets keep their own scroll.
+   The height is --app-h, not inset: 0: in an installed iPhone app, inset: 0 stops at the same short viewport as
+   100dvh (about 62pt above the screen's bottom edge), and overflow: hidden then cut off everything below it. */
+html, body { position: fixed; top: 0; left: 0; right: 0; height: var(--app-h, 100%); overflow: hidden; overscroll-behavior: none; }
 .app { height: 100vh; height: var(--app-h, 100dvh); overflow-y: auto; overscroll-behavior: none; scrollbar-width: none; }
 .app::-webkit-scrollbar { display: none; }
 
