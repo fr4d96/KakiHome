@@ -1,5 +1,5 @@
 /* Mizu service worker: offline app shell + Web Push reminders. */
-const CACHE = 'mizu-v6'; // v6: the offline screen (/offline.html). v5: KakiHome 2.0.0 (new index.html with the splash). v4: drop Vite dev-server modules (/src, /@vite …) that older workers cached on localhost
+const CACHE = 'mizu-v7'; // v7: drop the manifest cached since 2.0.0 (blue theme_color), now served network first. v6: the offline screen (/offline.html). v5: KakiHome 2.0.0 (new index.html with the splash). v4: drop Vite dev-server modules (/src, /@vite …) that older workers cached on localhost
 const OFFLINE = '/offline.html';
 const SHELL = ['/', OFFLINE, '/manifest.webmanifest', '/icons/icon-192.png?v=3', '/icons/apple-touch-icon.png?v=3'];
 
@@ -25,6 +25,23 @@ self.addEventListener('fetch', (e) => {
   if (/^\/(src|@vite|@id|@fs|@react-refresh|node_modules|dev)\//.test(url.pathname) || url.pathname === '/@react-refresh') return;
   if (url.pathname === '/version.json') return; // the update check must always see the live server's build
   if (url.searchParams.has('import') || url.searchParams.has('t')) return; // Vite-rewritten files, e.g. /package.json?import
+
+  // The manifest: network first. iOS reads it when the app is added to the Home Screen and keeps its theme_color as
+  // the status bar colour, so a cached copy froze an old colour into every new install. Cached only for offline use.
+  if (url.pathname === '/manifest.webmanifest') {
+    e.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => c.put(req, copy));
+          }
+          return res;
+        })
+        .catch(async () => (await caches.match(req)) || Response.error()),
+    );
+    return;
+  }
 
   // Pages: network first so updates show up. When the server can't be reached (no network, or a proxy answering
   // 5xx because KakiHome is down), fall back to the cached app, and failing that to the offline screen.
