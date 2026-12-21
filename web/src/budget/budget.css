@@ -685,3 +685,47 @@ textarea.b-input { display: block; resize: none; }
   position: absolute; top: -7px; right: -7px; padding: 1px 5px; border-radius: 99px; border: 2px solid var(--ink);
   background: var(--sun); color: var(--ink); font-size: 0.6rem; font-weight: 900; line-height: 1.1; white-space: nowrap;
 }
+
+/* ---------- Settings, grouped like iPhone Settings: white lists on the cream card, one line per row ---------- */
+.b-set { display: flex; flex-direction: column; }
+.b-set-head { margin: 18px 0 6px 14px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #6b6596; }
+.b-set-group { margin: 0; padding: 0; list-style: none; border-radius: 16px; background: #fff; box-shadow: 0 1px 0 rgba(27, 22, 83, 0.08); overflow: hidden; }
+.b-set-group > li { position: relative; }
+.b-set-group > li + li::before { content: ''; position: absolute; top: 0; left: 54px; right: 0; border-top: 1px solid rgba(27, 22, 83, 0.09); } /* inset divider, starts after the icon */
+.b-set-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; padding: 7px 14px 7px 12px; text-align: left; color: var(--ink); font: inherit; }
+.b-set-row:disabled { opacity: 0.55; }
+.b-set-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 9px; font-size: 0.95rem; }
+.b-set-title { flex: 1; min-width: 0; font-size: 0.95rem; font-weight: 700; line-height: 1.2; }
+.b-set-title small { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 0.75rem; font-weight: 500; color: #6b6596; }
+.b-set-title small .b-sync-dot { flex: none; }
+.b-set-value { flex: none; font-size: 0.85rem; font-weight: 600; color: #6b6596; }
+.b-set-row .b-chev { flex: none; color: #b3aed3; font-size: 1.3rem; line-height: 1; }
+.b-set-actions { flex: none; display: flex; gap: 6px; }
+.b-set-chip { min-height: 34px; padding: 0 12px; border-radius: 99px; background: var(--paper-2); color: var(--ink); font-size: 0.82rem; font-weight: 700; }
+.b-set-foot { margin: 8px 14px 0; font-size: 0.75rem; font-weight: 500; line-height: 1.35; color: #6b6596; }
+.b-set > .b-set-group:last-child { margin-top: 18px; }
+.b-set-danger { justify-content: center; padding: 0 14px; font-weight: 700; color: #b3321b; }
+.b-settings > .panel-head { margin-bottom: 4px; }
+.b-settings .b-build { margin-top: 18px; }
+
+/* ---------- Connect your Google Sheet: the form first, the one-time setup folded away as a short timeline ---------- */
+.b-gate-title { margin: 0; font-size: 1.25rem; }
+.b-gate-lead { margin: 4px 0 0; font-size: 0.88rem; font-weight: 500; line-height: 1.4; color: #5b5588; }
+.b-gate-form { margin-top: 14px; padding: 4px 14px 12px; border-radius: 16px; background: #fff; }
+.b-gate-form .b-field { margin-top: 10px; }
+.b-gate-go { width: 100%; margin-top: 4px; }
+.b-gate-note { margin: 8px 0 0; text-align: center; font-size: 0.75rem; font-weight: 500; color: #6b6596; }
+.b-gate-how { margin-top: 14px; }
+.b-gate-how > summary { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 0 14px; border-radius: 16px; background: var(--paper-2);
+  list-style: none; cursor: pointer; font-weight: 700; font-size: 0.92rem; color: var(--ink); }
+.b-gate-how > summary::-webkit-details-marker { display: none; }
+.b-gate-how > summary::after { content: '›'; font-size: 1.3rem; color: #8a84b8; transition: transform 0.2s; }
+.b-gate-how[open] > summary::after { transform: rotate(90deg); }
+/* Numbered timeline: a small numbered dot per step, joined by a thin line. */
+.b-steps { counter-reset: step; margin: 12px 0 0; padding: 0; list-style: none; }
+.b-steps > li { counter-increment: step; position: relative; padding: 0 0 14px 38px; font-size: 0.88rem; font-weight: 500; line-height: 1.5; color: var(--ink); }
+.b-steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 24px; height: 24px; border-radius: 50%; background: var(--ink); color: var(--paper);
+  display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 700; }
+.b-steps > li:not(:last-child)::after { content: ''; position: absolute; left: 11px; top: 28px; bottom: 2px; width: 2px; border-radius: 2px; background: rgba(27, 22, 83, 0.15); }
+.b-steps .b-btn { width: 100%; text-decoration: none; }
+.b-path { display: inline-block; padding: 0 7px; border-radius: 7px; background: #ece6fb; font-size: 0.8rem; font-weight: 700; line-height: 1.6; white-space: nowrap; }

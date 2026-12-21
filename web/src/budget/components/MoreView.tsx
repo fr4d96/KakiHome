@@ -1,5 +1,4 @@
 import { useRef, type ReactNode } from 'react';
-import { qrSettingLabel } from '../lib/qr';
 
 type Props = {
   onInsights: () => void;
@@ -28,27 +27,44 @@ type Props = {
   onReset: () => void;
 };
 
-function Row({ icon, bg, color, title, sub, onClick, end, pressed, disabled }: { icon: string; bg: string; color: string; title: string; sub: string; onClick: () => void; end?: ReactNode; pressed?: boolean; disabled?: boolean }) {
+/** One settings row: icon, title, and an optional short value or control on the right. One line, no sub-text. */
+function Row({ icon, tint, title, value, onClick, end, pressed, disabled }: { icon: string; tint: string; title: string; value?: string; onClick: () => void; end?: ReactNode; pressed?: boolean; disabled?: boolean }) {
   return (
     <li>
-      <button className="b-row b-tap" onClick={onClick} aria-pressed={pressed} disabled={disabled}>
-        <span className="b-icon" style={{ background: bg, color }} aria-hidden="true">{icon}</span>
-        <span className="b-row-main">
-          <b>{title}</b>
-          <small>{sub}</small>
-        </span>
+      <button className="b-set-row b-tap" onClick={onClick} aria-pressed={pressed} disabled={disabled}>
+        <span className="b-set-icon" style={{ background: tint }} aria-hidden="true">{icon}</span>
+        <span className="b-set-title">{title}</span>
+        {value && <span className="b-set-value">{value}</span>}
         {end ?? <span className="b-chev" aria-hidden="true">›</span>}
       </button>
     </li>
   );
 }
 
-const GREEN = ['#eaf1ed', '#0f6e56'] as const;
-const BLUE = ['#e4f4ff', '#1d6fa5'] as const;
-const SUN = ['#fff4d6', '#8a5a00'] as const;
-const PINK = ['#fde8ee', '#b03a5b'] as const;
+/** A row whose actions sit on the right as small buttons (Download | Import), instead of two rows. */
+function PairRow({ icon, tint, title, actions }: { icon: string; tint: string; title: string; actions: { label: string; onClick: () => void }[] }) {
+  return (
+    <li className="b-set-row b-set-pair">
+      <span className="b-set-icon" style={{ background: tint }} aria-hidden="true">{icon}</span>
+      <span className="b-set-title">{title}</span>
+      <span className="b-set-actions">
+        {actions.map((a) => (
+          <button key={a.label} type="button" className="b-set-chip b-tap" onClick={a.onClick} aria-label={`${a.label}: ${title}`}>{a.label}</button>
+        ))}
+      </span>
+    </li>
+  );
+}
 
-/** KakiBudget's settings list (shown in the Settings sheet): the same rows as app.js, minus the accent colour and test notifications. */
+const GREEN = '#dff0e8';
+const BLUE = '#e1eefb';
+const SUN = '#fdf0cf';
+const PINK = '#fbe3ea';
+
+/**
+ * KakiBudget's settings (shown in the Settings sheet), grouped like iPhone Settings: Google Sheet, Budget, App, Your data.
+ * One line per row; paired actions (backup, QR file) share a row.
+ */
 export function MoreView(p: Props) {
   const backup = useRef<HTMLInputElement>(null);
   const qrFile = useRef<HTMLInputElement>(null);
@@ -58,53 +74,51 @@ export function MoreView(p: Props) {
     if (f) fn(f);
   };
   return (
-    <div className="b-more-page">
-      <section className="b-card">
-        <ul className="b-list">
-          <Row
-            icon="☁️" bg={BLUE[0]} color={BLUE[1]} title="Google Sheets" sub={p.syncLabel} onClick={p.onSync}
-            end={<><span className={`b-sync-dot ${p.syncKind}`} aria-hidden="true" /><span className="b-chev" aria-hidden="true">›</span></>}
-          />
-        </ul>
-      </section>
+    <div className="b-more-page b-set">
+      <ul className="b-set-group">
+        <li>
+          <button className="b-set-row b-set-sync b-tap" onClick={p.onSync}>
+            <span className="b-set-icon" style={{ background: BLUE }} aria-hidden="true">☁️</span>
+            <span className="b-set-title">
+              Google Sheet
+              <small><span className={`b-sync-dot ${p.syncKind}`} aria-hidden="true" />{p.syncLabel}</small>
+            </span>
+            <span className="b-chev" aria-hidden="true">›</span>
+          </button>
+        </li>
+      </ul>
 
-      <section className="b-card">
-        <p className="b-eyebrow">THE BIGGER PICTURE</p>
-        <ul className="b-list">
-          <Row icon="📊" bg={GREEN[0]} color={GREEN[1]} title="Spending insights" sub="Yearly totals, averages & all-time trends" onClick={p.onInsights} />
-          <Row icon="▦" bg={PINK[0]} color={PINK[1]} title="Payment QR codes" sub={qrSettingLabel(p.qrCount)} onClick={p.onPay} />
-          <Row icon="🎯" bg={SUN[0]} color={SUN[1]} title="Set a monthly plan" sub="A spending limit that feels right for you" onClick={p.onPlan} />
-          <Row icon="🏷️" bg={BLUE[0]} color={BLUE[1]} title="Categories" sub="Add or remove the categories you can pick" onClick={p.onCategories} />
-          <Row
-            icon="✨" bg={SUN[0]} color={SUN[1]} title="App animations" sub={p.motionLabel} onClick={p.onMotion} pressed={p.motionOn} disabled={p.motionLocked}
-            end={<span className={`b-switch${p.motionOn ? ' on' : ''}`} aria-hidden="true"><i /></span>}
-          />
-          <Row icon="🧪" bg={GREEN[0]} color={GREEN[1]} title={p.sample ? 'Back to my tracker' : 'Explore sample data'} sub="A safe playground, separate from your data" onClick={p.onSample} />
-        </ul>
-      </section>
+      <p className="b-set-head">Budget</p>
+      <ul className="b-set-group">
+        <Row icon="🎯" tint={SUN} title="Monthly plan" onClick={p.onPlan} />
+        <Row icon="🏷️" tint={BLUE} title="Categories" onClick={p.onCategories} />
+        <Row icon="▦" tint={PINK} title="Payment QR codes" value={p.qrCount ? String(p.qrCount) : undefined} onClick={p.onPay} />
+        <Row icon="📊" tint={GREEN} title="Spending insights" onClick={p.onInsights} />
+      </ul>
 
-      <section className="b-card">
-        <p className="b-eyebrow">YOUR DATA, YOUR WAY</p>
-        <ul className="b-list">
-          <Row icon="⬇" bg={GREEN[0]} color={GREEN[1]} title="Download a backup" sub="Expenses, funds & budget settings as JSON" onClick={p.onBackup} />
-          <Row icon="⬆" bg={GREEN[0]} color={GREEN[1]} title="Import a backup" sub="Bring your existing KakiBudget data along" onClick={() => backup.current?.click()} />
-          <Row icon="📄" bg={BLUE[0]} color={BLUE[1]} title="Export a spreadsheet" sub="All your expenses, in a simple CSV file" onClick={p.onCsv} />
-          <Row icon="📤" bg={PINK[0]} color={PINK[1]} title="Send QR codes to another phone" sub="Download your payment QR codes as one file" onClick={p.onSendQr} />
-          <Row icon="▦" bg={PINK[0]} color={PINK[1]} title="Import QR codes" sub="Add codes from a KakiBudget QR file" onClick={() => qrFile.current?.click()} />
-        </ul>
-        <input ref={backup} type="file" accept=".json,application/json" hidden onChange={pick(p.onImport)} />
-        <input ref={qrFile} type="file" accept=".json,application/json" hidden onChange={pick(p.onImportQr)} />
-      </section>
+      <p className="b-set-head">App</p>
+      <ul className="b-set-group">
+        <Row
+          icon="✨" tint={SUN} title="Animations" value={p.motionLocked ? 'Off on this phone' : undefined}
+          onClick={p.onMotion} pressed={p.motionOn} disabled={p.motionLocked}
+          end={<span className={`b-switch${p.motionOn ? ' on' : ''}`} aria-hidden="true"><i /></span>}
+        />
+        <Row icon="🧪" tint={GREEN} title={p.sample ? 'Back to my tracker' : 'Try sample data'} onClick={p.onSample} />
+      </ul>
 
-      <section className="b-card b-privacy">
-        <span aria-hidden="true">🛡</span>
-        <div>
-          <b>Private by default. Always your data.</b>
-          <p>No account. No trackers. Data stays in this browser unless you connect your own Google Sheet. Keep a backup before clearing browser data.</p>
-        </div>
-      </section>
+      <p className="b-set-head">Your data</p>
+      <ul className="b-set-group">
+        <PairRow icon="💾" tint={GREEN} title="Backup" actions={[{ label: 'Save', onClick: p.onBackup }, { label: 'Import', onClick: () => backup.current?.click() }]} />
+        <PairRow icon="📄" tint={BLUE} title="Spreadsheet (CSV)" actions={[{ label: 'Export', onClick: p.onCsv }]} />
+        <PairRow icon="▦" tint={PINK} title="QR code file" actions={[{ label: 'Send', onClick: p.onSendQr }, { label: 'Import', onClick: () => qrFile.current?.click() }]} />
+      </ul>
+      <input ref={backup} type="file" accept=".json,application/json" hidden onChange={pick(p.onImport)} />
+      <input ref={qrFile} type="file" accept=".json,application/json" hidden onChange={pick(p.onImportQr)} />
+      <p className="b-set-foot">🛡 No account, no trackers. Your data stays on this phone and in your own Google Sheet.</p>
 
-      <button className="b-textbtn b-reset" onClick={p.onReset}>🗑 Reset tracker data</button>
+      <ul className="b-set-group">
+        <li><button className="b-set-row b-set-danger b-tap" onClick={p.onReset}>Reset tracker data</button></li>
+      </ul>
     </div>
   );
 }
