@@ -442,17 +442,16 @@ h1 span { color: var(--sun); }
 /* Sheet top row: handle in the middle, X on the right. It sticks to the top while a long sheet scrolls (on the sheet's own
    colour, so rows slide under it) and reaches out over the sheet's padding so it spans the full width. */
 .sheet-top {
-  position: sticky; top: -10px; z-index: 5; display: grid; /* -10px = the sheet's top padding: stick to its very edge, or rows show above */ grid-template-columns: 44px 1fr 44px; align-items: center;
+  position: sticky; top: -10px; z-index: 5; display: grid; /* -10px = the sheet's top padding: stick to its very edge, or rows show above */ grid-template-columns: 28px 1fr 28px; align-items: center;
   height: 40px; margin: -10px calc(-1 * (var(--sar) + 20px)) 6px calc(-1 * (var(--sal) + 20px));
-  padding: 4px calc(var(--sar) + 12px) 0 calc(var(--sal) + 12px); background: inherit; border-radius: 28px 28px 0 0;
+  padding: 4px calc(var(--sar) + 20px) 0 calc(var(--sal) + 20px); background: inherit; border-radius: 28px 28px 0 0;
 }
 .sheet-top .sheet-handle { grid-column: 2; margin: 0 auto; }
 .sheet-close {
-  grid-column: 3; justify-self: end; position: relative; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
-  color: #fff; background: rgba(255, 255, 255, 0.14); border: 1.5px solid rgba(255, 255, 255, 0.35);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35); transition: transform 0.12s;
+  grid-column: 3; justify-self: end; position: relative; width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 50%;
+  display: grid; place-items: center; color: rgba(255, 255, 255, 0.85); background: rgba(255, 255, 255, 0.16); transition: transform 0.12s, background 0.12s;
 }
-.sheet-close::after { content: ''; position: absolute; inset: -6px; } /* 44pt tap area */
+.sheet-close::after { content: ''; position: absolute; inset: -8px; } /* 44pt tap area around the 28pt circle */
 .sheet-close:active { transform: scale(0.88); }
 .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
 .row label { font-weight: 700; }
