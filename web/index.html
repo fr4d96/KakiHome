@@ -24,14 +24,16 @@
          and nothing, not even a fixed sheet, could draw there. -->
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="KakiHome" />
-    <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- A new name (was /manifest.webmanifest): iOS and old service workers held copies of the old file with the blue
+         colours, and every new install kept getting them. -->
+    <link rel="manifest" href="/kakihome.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=3" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=3" />
     <title>KakiHome</title>
     <style>
       /* Splash: painted before any JS. main.tsx fades it out once React has mounted. */
       #splash { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 0 24px; text-align: center;
-        background: radial-gradient(rgba(255, 255, 255, 0.07) 1.5px, transparent 1.6px) 0 0 / 22px 22px, linear-gradient(135deg, #3346d3 0%, #0f6e56 100%) #3346d3;
+        background: radial-gradient(rgba(255, 255, 255, 0.07) 1.5px, transparent 1.6px) 0 0 / 22px 22px, linear-gradient(180deg, #1c1a18 0, rgba(28, 26, 24, 0) 140px), linear-gradient(135deg, #3346d3 0%, #0f6e56 100%) #1c1a18;
         font-family: 'Fredoka', ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; transition: opacity 0.25s ease-out; }
       #splash.out { opacity: 0; pointer-events: none; }
       #splash .sp-word { margin: 0; display: flex; font-size: 3.2rem; font-weight: 700; line-height: 1; letter-spacing: 0.02em; animation: sp-pop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both; }

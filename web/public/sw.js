@@ -1,7 +1,7 @@
 /* Mizu service worker: offline app shell + Web Push reminders. */
-const CACHE = 'mizu-v7'; // v7: drop the manifest cached since 2.0.0 (blue theme_color), now served network first. v6: the offline screen (/offline.html). v5: KakiHome 2.0.0 (new index.html with the splash). v4: drop Vite dev-server modules (/src, /@vite …) that older workers cached on localhost
+const CACHE = 'mizu-v8'; // v8: the manifest moved to /kakihome.webmanifest, all dark. v7: drop the manifest cached since 2.0.0 (blue theme_color), now served network first. v6: the offline screen (/offline.html). v5: KakiHome 2.0.0 (new index.html with the splash). v4: drop Vite dev-server modules (/src, /@vite …) that older workers cached on localhost
 const OFFLINE = '/offline.html';
-const SHELL = ['/', OFFLINE, '/manifest.webmanifest', '/icons/icon-192.png?v=3', '/icons/apple-touch-icon.png?v=3'];
+const SHELL = ['/', OFFLINE, '/kakihome.webmanifest', '/icons/icon-192.png?v=3', '/icons/apple-touch-icon.png?v=3'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -28,7 +28,7 @@ self.addEventListener('fetch', (e) => {
 
   // The manifest: network first. iOS reads it when the app is added to the Home Screen and keeps its theme_color as
   // the status bar colour, so a cached copy froze an old colour into every new install. Cached only for offline use.
-  if (url.pathname === '/manifest.webmanifest') {
+  if (url.pathname.endsWith('.webmanifest')) {
     e.respondWith(
       fetch(req)
         .then((res) => {
