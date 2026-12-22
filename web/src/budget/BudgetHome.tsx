@@ -77,6 +77,13 @@ function sheetState(): { connected: boolean; queued: number } {
   try { return { connected: !!readConfig(localStorage), queued: readQueue(localStorage).length }; } catch { return { connected: false, queued: 0 }; }
 }
 
+/**
+ * Where you were, kept while KakiHome is open: going to the water home unmounts this one, and coming back should land
+ * on the same page, month, filters and scroll. A new launch, or a new month, starts fresh.
+ */
+type Place = { page: Page; month: string; filters: ActivityFilters; scroll: number; asOf: string };
+let lastPlace: Place | null = null;
+
 type Toast = { id: number; text: string; detail?: string; undo?: () => void };
 
 type Props = {
@@ -150,8 +157,9 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
 
   const now = useMemo(() => new Date(), []);
   const currentMonth = monthKeyOf(now);
-  const [month, setMonth] = useState(currentMonth);
-  const [page, setPage] = useState<Page>('home');
+  const [back] = useState(() => (lastPlace?.asOf === currentMonth ? lastPlace : null));
+  const [month, setMonth] = useState(back?.month ?? currentMonth);
+  const [page, setPage] = useState<Page>(back?.page ?? 'home');
   const titleHidden = useHideOnScroll(mainRef, topRef, page);
   // Which side the new page comes from: towards the tab you moved to. The previous page lives in a ref, so the first render has none and does not animate.
   // Which side the page slides in from, fixed once per switch: later renders of the same page must not change the class,
@@ -179,7 +187,14 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
     return () => { ro?.disconnect(); window.removeEventListener('resize', measure); };
   }, [page]);
   useEffect(() => { const id = requestAnimationFrame(() => setBubbleArmed(true)); return () => cancelAnimationFrame(id); }, []);
-  const [filters, setFilters] = useState<ActivityFilters>(defaultFilters);
+  const [filters, setFilters] = useState<ActivityFilters>(back?.filters ?? defaultFilters);
+  const place = useRef<Omit<Place, 'scroll'>>({ page, month, filters, asOf: currentMonth });
+  useLayoutEffect(() => { place.current = { page, month, filters, asOf: currentMonth }; }, [page, month, filters, currentMonth]);
+  useLayoutEffect(() => {
+    const el = mainRef.current;
+    if (el && back) el.scrollTop = back.scroll;
+    return () => { lastPlace = { ...place.current, scroll: el?.scrollTop ?? 0 }; };
+  }, [back]);
   const [sheet, setSheet] = useState(false);
   const [editing, setEditing] = useState<Entry | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);

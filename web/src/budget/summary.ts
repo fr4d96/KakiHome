@@ -19,6 +19,11 @@ export function budgetSummary(now: Date = new Date()): string {
   }
 }
 
+/** KakiBudget's Animations switch is off: the change of home keeps still too. Never throws. */
+export function budgetCalm(): boolean {
+  try { return !!loadBudgetState().prefs.reduceMotion; } catch { return false; }
+}
+
 /** Coins KakiBudget has earned from real saved data (never the sample), for the shared wallet. Never throws. */
 export function budgetCoins(now: Date = new Date()): number {
   try {

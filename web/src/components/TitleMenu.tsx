@@ -19,7 +19,7 @@ export function TitleMenu({ current, summaries, onPick, swapped }: Props) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const word = WORD[current];
-  const letters = [...`Kaki${word}`].map((c, i) => (
+  const letter = (c: string, i: number) => (
     <span
       key={i}
       aria-hidden="true"
@@ -28,7 +28,8 @@ export function TitleMenu({ current, summaries, onPick, swapped }: Props) {
     >
       {c}
     </span>
-  ));
+  );
+  const letters = [...`Kaki${word}`].map(letter);
 
   useEffect(() => {
     if (!open) return;
@@ -49,10 +50,14 @@ export function TitleMenu({ current, summaries, onPick, swapped }: Props) {
           aria-label={`Kaki${word}. Switch between KakiMizu and KakiBudget`}
           onClick={() => setOpen((o) => !o)}
         >
-          {letters}
-          <svg className={`title-chev${open ? ' up' : ''}`} viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M6 9l6 6 6-6" />
-          </svg>
+          {/* Named in the CSS: while the homes slide past, "Kaki" stays put and the word after it fades into the other. */}
+          <span className="title-kaki">{letters.slice(0, 4)}</span>
+          <span className="title-word">
+            {letters.slice(4)}
+            <svg className={`title-chev${open ? ' up' : ''}`} viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </span>
         </button>
       </h1>
       {open && (

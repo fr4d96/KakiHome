@@ -31,6 +31,35 @@
   .title-chev { transition: none; }
 }
 
+/* Switching homes: the two sit side by side (water left, budget right) and slide as one, while the title stays put.
+   The browser moves pictures of the pages (View Transitions, lib/switchHome.ts sets html[data-switch]): transform only. */
+.title-kaki, .title-word { display: flex; align-items: center; gap: 4px; }
+.title-kaki { view-transition-name: home-kaki; }
+.title-word { view-transition-name: home-word; }
+html[data-switch]::view-transition-group(*) { animation-duration: 0.42s; animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1); }
+html[data-switch]::view-transition { background: #1c1a18; }
+html[data-switch^='to-']::view-transition-image-pair(root) { isolation: auto; }
+html[data-switch^='to-']::view-transition-old(root), html[data-switch^='to-']::view-transition-new(root) {
+  mix-blend-mode: normal; animation: 0.42s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+html[data-switch='to-budget']::view-transition-old(root) { animation-name: home-out-left; }
+html[data-switch='to-budget']::view-transition-new(root) { animation-name: home-in-right; }
+html[data-switch='to-mizu']::view-transition-old(root) { animation-name: home-out-right; }
+html[data-switch='to-mizu']::view-transition-new(root) { animation-name: home-in-left; }
+/* "Mizu" is gone before "Budget" shows, each at its own width (the default would stretch both to fit). */
+html[data-switch^='to-']::view-transition-old(home-word), html[data-switch^='to-']::view-transition-new(home-word) { width: auto; height: 100%; mix-blend-mode: normal; }
+html[data-switch^='to-']::view-transition-old(home-word) { animation: home-word-out 0.1s ease-in both; }
+html[data-switch^='to-']::view-transition-new(home-word) { animation: home-word-in 0.24s 0.12s ease-out both; }
+@keyframes home-word-out { to { opacity: 0; transform: translateY(-8px); } }
+@keyframes home-word-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes home-out-left { to { transform: translateX(-100%); } }
+@keyframes home-out-right { to { transform: translateX(100%); } }
+@keyframes home-in-left { from { transform: translateX(-100%); } }
+@keyframes home-in-right { from { transform: translateX(100%); } }
+/* Reduce Motion, or KakiBudget's Animations switch off: a short fade, nothing moves. */
+html[data-switch='fade']::view-transition-group(*) { animation: none; }
+html[data-switch='fade']::view-transition-old(*), html[data-switch='fade']::view-transition-new(*) { animation-duration: 0.16s; }
+
 /* KakiBudget home: deep green instead of blue (set by the shell as html[data-home='budget']). */
 html[data-home='budget'] { --bg1: #0f6e56; --bg2: #0a4d3d; background: #0a4d3d; }
 html[data-home='budget'] body {
