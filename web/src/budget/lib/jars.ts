@@ -24,6 +24,9 @@ export const MAX_JAR_MOVES = 3000;
 /** The money in the jar. */
 export const balance = (jar: Jar): number => round(jar.moves.reduce((s, m) => s + m.amount, 0));
 
+/** Everything ever spent from the jar, as a positive amount (money added does not lower it). */
+export const totalSpent = (jar: Jar): number => round(jar.moves.reduce((s, m) => (m.amount < 0 ? s - m.amount : s), 0));
+
 /** All jars together. */
 export const totalSaved = (jars: Jar[]): number => round(jars.reduce((s, j) => s + balance(j), 0));
 
@@ -74,12 +77,6 @@ function firstOverdraw(moves: JarMove[]): JarMove | null {
   }
   return null;
 }
-
-/** The newest move (by date; on the same day, a spend counts after a deposit), or null for an empty jar. */
-export const lastMove = (jar: Jar): JarMove | null => {
-  const order = chronological(jar.moves);
-  return order.length ? order[order.length - 1] : null;
-};
 
 export type MoveGroup = { month: string; label: string; net: number; items: { move: JarMove; total: number }[] };
 

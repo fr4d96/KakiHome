@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cleanJars, demoJars } from './backup';
-import { balance, biggestBalance, fillLevel, goalReached, groupMoves, lastMove, monthNet, moveAmountError, percent, progress, totalSaved, withMove, withoutMove } from './jars';
+import { balance, biggestBalance, fillLevel, goalReached, groupMoves, monthNet, moveAmountError, percent, progress, totalSaved, totalSpent, withMove, withoutMove } from './jars';
 import type { Jar } from './types';
 
 const jar = (over: Partial<Jar> = {}): Jar => ({
@@ -118,14 +118,13 @@ describe('jars in the JSON backup', () => {
   });
 });
 
-describe('lastMove', () => {
-  const mv = (id: string, date: string, amount: number) => ({ id, date, amount, note: '' });
-  const jar = (moves: ReturnType<typeof mv>[]): Jar => ({ id: 'j', name: 'J', emoji: '🫙', color: '#22c495', goal: null, created: '2026-12-01', moves });
-  it('is null for an empty jar', () => expect(lastMove(jar([]))).toBeNull());
-  it('is the newest by date, whatever the stored order', () => {
-    expect(lastMove(jar([mv('b', '2026-12-17', 300), mv('a', '2026-12-04', 450)]))?.id).toBe('b');
+describe('totalSpent', () => {
+  const mv = (id: string, amount: number) => ({ id, date: '2026-12-17', amount, note: '' });
+  it('is 0 for an empty jar and for one that only got money', () => {
+    expect(totalSpent(jar({ moves: [] }))).toBe(0);
+    expect(totalSpent(jar({ moves: [mv('a', 300)] }))).toBe(0);
   });
-  it('puts a same-day spend after the deposit', () => {
-    expect(lastMove(jar([mv('s', '2026-12-17', -50), mv('d', '2026-12-17', 100)]))?.id).toBe('s');
+  it('adds up every spend and ignores money added', () => {
+    expect(totalSpent(jar({ moves: [mv('a', 500), mv('b', -150.5), mv('c', 200), mv('d', -49.6)] }))).toBe(200.1);
   });
 });

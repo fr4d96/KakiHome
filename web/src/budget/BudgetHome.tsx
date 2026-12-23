@@ -866,7 +866,11 @@ export default function BudgetHome({ onPick }: Props) {
         ) : page === 'jars' ? (
           <JarsView
             sheet={sample ? null : !snap.connected ? 'off' : snap.jars === 'on' ? 'sheet' : 'local'}
-            onSend={() => sync.exportJars()}
+            onSend={async () => {
+              const r = await sync.exportJars();
+              if (r.ok) notify('Jars sent 🫙', r.text); // the card goes away once they are in the Sheet
+              return r;
+            }}
             onConnect={() => (sample ? openSync() : setGateOpen(true))}
             jars={jars} pinned={pinnedJar} drop={jarFx} onOpen={openJar} onNew={openNewJar} />
         ) : (

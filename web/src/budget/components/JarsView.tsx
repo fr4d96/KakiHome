@@ -1,8 +1,7 @@
 import { useState, type CSSProperties } from 'react';
 import '../jars.css';
 import { rm, splitMoney } from '../format';
-import { relativeDate } from '../lib/dates';
-import { balance, biggestBalance, fillLevel, goalReached, lastMove, percent, progress } from '../lib/jars';
+import { balance, biggestBalance, fillLevel, goalReached, percent, progress, totalSpent } from '../lib/jars';
 import type { Jar } from '../lib/types';
 import { JarArt } from './JarArt';
 
@@ -72,11 +71,11 @@ export function JarsView({ jars, pinned, drop, onOpen, onNew, sheet, onSend, onC
   );
 }
 
-/** The card at the top: one pinned jar's balance, how far it is to the goal and its latest move. Tapping it opens the jar. */
+/** The card at the top: one pinned jar's balance, how far it is to the goal and the total spent from it. Tapping it opens the jar. */
 function PinnedCard({ jar, biggest, onOpen }: { jar: Jar; biggest: number; onOpen: (jar: Jar) => void }) {
   const bal = balance(jar);
   const { whole, cents } = splitMoney(bal);
-  const last = lastMove(jar);
+  const spent = totalSpent(jar);
   const p = progress(jar);
   const done = goalReached(jar);
   return (
@@ -87,11 +86,7 @@ function PinnedCard({ jar, biggest, onOpen }: { jar: Jar; biggest: number; onOpe
         <span className="b-money sensitive"><span className="b-cur">RM</span>{whole}<span className="b-cents">{cents}</span></span>
         <span className="b-delta">
           <span className="b-badge jr-badge">{goalText(jar)}</span>
-          {last && (
-            <span className={'b-badge' + (last.amount < 0 ? ' up' : '')}>
-              Last {last.amount < 0 ? 'spent' : 'added'} <span className="sensitive">{rm(Math.abs(last.amount))}</span> · {relativeDate(last.date)}
-            </span>
-          )}
+          <span className={'b-badge' + (spent > 0 ? ' up' : '')}>Total spent <span className="sensitive">{rm(spent)}</span></span>
         </span>
       </span>
       <JarArt color={jar.color} emoji={jar.emoji} fill={fillLevel(jar, biggest)} width={64} reached={done} />
@@ -105,34 +100,35 @@ function PinnedCard({ jar, biggest, onOpen }: { jar: Jar; biggest: number; onOpe
   );
 }
 
-/** Where the jars live, and the one button that puts them in the Google Sheet (or checks again). */
+/** Shown until the jars are in the Google Sheet: says they are on this phone only, with the one button that sends them. */
 function SheetCard({ sheet, count, onSend, onConnect }: { sheet: Props['sheet']; count: number; onSend: Props['onSend']; onConnect: () => void }) {
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
-  if (!sheet) return null;
+  const [error, setError] = useState('');
+  // Sending can mark the jars as synced before its last check: stay up until that is done, and when it failed.
+  if (!sheet || (sheet === 'sheet' && !busy && !error)) return null;
   const send = async () => {
     setBusy(true);
-    setResult(null);
-    try { setResult(await onSend()); } finally { setBusy(false); }
+    setError('');
+    try {
+      const r = await onSend();
+      if (!r.ok) setError(r.text);
+    } finally { setBusy(false); }
   };
-  const title = sheet === 'sheet' ? 'Jars live in your Google Sheet' : sheet === 'local' ? 'Jars are on this phone only' : 'Jars are on this phone only';
-  const body = sheet === 'sheet'
-    ? 'Every jar change goes to the "Jars" and "Jar moves" tabs, so everyone on this Sheet sees the same jars.'
-    : sheet === 'local'
-      ? `Send ${count === 1 ? 'your jar' : count ? `your ${count} jars` : 'them'} to your Google Sheet so the other phones on it see them too. After that, the Sheet keeps them.`
-      : 'Connect your Google Sheet to share jars with the other phones on it.';
+  const body = sheet === 'off'
+    ? 'Connect your Google Sheet to share jars with the other phones on it.'
+    : `Send ${count === 1 ? 'your jar' : count ? `your ${count} jars` : 'them'} to your Google Sheet so the other phones on it see them too. After that, the Sheet keeps them.`;
   return (
-    <section className={'jr-sheet' + (sheet === 'sheet' ? ' on' : '')} aria-label="Jars and your Google Sheet">
-      <span className="jr-sheet-ico" aria-hidden="true">{sheet === 'sheet' ? '✅' : '☁️'}</span>
+    <section className="jr-sheet" aria-label="Jars and your Google Sheet">
+      <span className="jr-sheet-ico" aria-hidden="true">☁️</span>
       <div className="jr-sheet-main">
-        <b>{title}</b>
+        <b>Jars are on this phone only</b>
         <small>{body}</small>
-        {result && <p className={'jr-sheet-msg' + (result.ok ? ' ok' : '')} role="status">{result.text}</p>}
+        {error && <p className="jr-sheet-msg" role="status">{error}</p>}
       </div>
       {sheet === 'off'
         ? <button className="jr-sheet-btn" onClick={onConnect}>Connect</button>
         : <button className="jr-sheet-btn" onClick={() => { void send(); }} disabled={busy} aria-busy={busy}>
-            {busy ? 'Sending…' : sheet === 'sheet' ? 'Sync now' : 'Send to Google Sheet'}
+            {busy ? 'Sending…' : 'Send to Google Sheet'}
           </button>}
     </section>
   );
