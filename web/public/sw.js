@@ -1,7 +1,7 @@
 /* Mizu service worker: offline app shell + Web Push reminders. */
-const CACHE = 'mizu-v8'; // v8: the manifest moved to /kakihome.webmanifest, all dark. v7: drop the manifest cached since 2.0.0 (blue theme_color), now served network first. v6: the offline screen (/offline.html). v5: KakiHome 2.0.0 (new index.html with the splash). v4: drop Vite dev-server modules (/src, /@vite …) that older workers cached on localhost
+const CACHE = 'mizu-v9'; // v9: the Roof hat icon (?v=4). v8: the manifest moved to /kakihome.webmanifest, all dark. v7: drop the manifest cached since 2.0.0 (blue theme_color), now served network first. v6: the offline screen (/offline.html). v5: KakiHome 2.0.0 (new index.html with the splash). v4: drop Vite dev-server modules (/src, /@vite …) that older workers cached on localhost
 const OFFLINE = '/offline.html';
-const SHELL = ['/', OFFLINE, '/kakihome.webmanifest', '/icons/icon-192.png?v=3', '/icons/apple-touch-icon.png?v=3'];
+const SHELL = ['/', OFFLINE, '/kakihome.webmanifest', '/icons/icon-192.png?v=4', '/icons/apple-touch-icon.png?v=4'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -91,8 +91,8 @@ self.addEventListener('push', (e) => {
   e.waitUntil(
     self.registration.showNotification(title, {
       body: data.body || 'Time for a sip!',
-      icon: '/icons/icon-192.png?v=3',
-      badge: '/icons/icon-192.png?v=3',
+      icon: '/icons/icon-192.png?v=4',
+      badge: '/icons/icon-192.png?v=4',
       tag: data.tag || 'mizu-reminder',
       renotify: true,
       data: { url: data.url || '/' },

@@ -92,7 +92,7 @@ Phone storage is per domain, so `mizu.kakihub.my` starts empty.
 
 ## App name: KakiHome (decided 2026-12-11; first called KakiCare, renamed to KakiHome the same day)
 
-**App icon:** the KakiNotes sketch (`KakiNotes/public/kakinotes-icon.png`, the foot drawing in a notebook), because KakiNotes is meant to join KakiHome later. Every size is made from it the way KakiNotes does it (sketch centred on its paper colour `#fcf4e8`; maskable at 72%): web icons, `apple-touch-icon.png`, `favicon.png` and the Tauri icons. Icon URLs moved to `?v=3`.
+**App icon (changed 2026-12-23):** "Roof hat", a pencil sketch of Mizu wearing the house as a hat and holding a coin: water, money and home in one, in the sketch style of KakiNotes and KakiBudget. The sources are `assets/icon.svg` and `assets/icon-maskable.svg` (smaller, so Android can crop it to a circle); the web icons, `apple-touch-icon.png`, `favicon.png` and the Tauri icons are made from them. Icon URLs are at `?v=4`; when the icon changes, raise that number everywhere and bump `CACHE` in `sw.js`. Until then it was the KakiNotes sketch (the foot drawing in a notebook).
 
 The whole app becomes **KakiHome**. Its two homes keep their names in the title menu: **KakiMizu** (water) and **KakiBudget** (money). Mizu stays the mascot.
 

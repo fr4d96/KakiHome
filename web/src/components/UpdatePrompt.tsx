@@ -25,7 +25,7 @@ export function UpdatePrompt() {
       <div className="sheet" role="dialog" aria-label="New version available">
         <SheetTop onClose={() => setOpen(false)} />
         <div className="install-head">
-          <img src="/icons/icon-192.png?v=3" alt="" width={64} height={64} />
+          <img src="/icons/icon-192.png?v=4" alt="" width={64} height={64} />
           <div>
             <h2>{sameNumber ? 'An update is ready' : `KakiHome ${next.version} is ready`}</h2>
             <p className="muted">
