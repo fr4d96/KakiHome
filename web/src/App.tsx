@@ -19,7 +19,7 @@ import { disableReminders, enableReminders, fmtReminder, nextReminder, syncProgr
 import { petName } from './lib/pets';
 import { setLeftBadge } from './lib/badge';
 import { initSound, playSfx, setMusicEnabled, setSfxEnabled } from './lib/sound';
-import { TitleMenu } from './components/TitleMenu';
+import { HomeSwitch } from './components/HomeSwitch';
 import type { HomeName } from './lib/home';
 
 function useCountUp(target: number, ms = 700) {
@@ -52,11 +52,8 @@ type Flying = { id: number; x: number; y: number; dx: number; dy: number };
 type Popup = { id: number; xp: number };
 type Toast = { id: number; badge: Badge };
 
-/** What the shell passes in: the title is the home switcher. */
-export type TitleMenuProps = { budgetSummary: string; onPick: (home: HomeName) => void; swapped: boolean };
-
 /** `budgetCoins`: coins earned in KakiBudget. KakiHome has one wallet, so they're spent in this shop too. */
-export default function App({ titleMenu, budgetCoins = 0 }: { titleMenu?: TitleMenuProps; budgetCoins?: number }) {
+export default function App({ onPickHome, budgetCoins = 0 }: { onPickHome?: (home: HomeName) => void; budgetCoins?: number }) {
   const [state, dispatch] = useStore();
   const [today, setToday] = useState(dayKey());
   const [now, setNow] = useState(() => new Date()); // ticks so the pet reacts as you fall behind
@@ -336,12 +333,7 @@ export default function App({ titleMenu, budgetCoins = 0 }: { titleMenu?: TitleM
 
       <header className="top">
         <div className="brand" data-tour="title">
-          <TitleMenu
-            current="mizu"
-            summaries={{ mizu: `${inUnit(total, s).toLocaleString()} / ${goalShown.toLocaleString()} ${unitLabel(goalShown, s)}`, budget: titleMenu?.budgetSummary }}
-            onPick={titleMenu?.onPick}
-            swapped={titleMenu?.swapped}
-          />
+          <HomeSwitch current="mizu" onPick={onPickHome} />
         </div>
         <div className="top-actions">
           <button

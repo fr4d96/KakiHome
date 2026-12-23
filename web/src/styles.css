@@ -778,20 +778,6 @@ html, body { position: fixed; top: 0; left: 0; right: 0; height: var(--app-h, 10
 .sheet > .primary:last-child { margin-top: 24px; }
 
 /* Sip count (and Revive while fainted) sit in the water, below the pet. */
-/* App name: bubbly letters that bob one after another. */
-.app-title {
-  margin: 0; display: flex; font-family: 'Fredoka', ui-rounded, 'SF Pro Rounded', system-ui, sans-serif;
-  font-size: 1.9rem; font-weight: 700; line-height: 1; letter-spacing: 0.02em;
-}
-.app-title span {
-  display: inline-block; color: #fff; -webkit-text-stroke: 2px var(--ink); paint-order: stroke fill;
-  text-shadow: 0 3px 0 var(--ink); rotate: calc((var(--i) - 3.5) * 1.5deg);
-  animation: title-bob 2.8s ease-in-out infinite; animation-delay: calc(var(--i) * 0.12s);
-}
-.app-title .mizu { color: var(--aqua); }
-.app-title span:nth-child(odd) { translate: 0 -1px; }
-@keyframes title-bob { 50% { transform: translateY(-3px); } }
-@media (prefers-reduced-motion: reduce) { .app-title span { animation: none; } }
 
 .tank-center {
   /* top/height come from App: the free space above or below the pet, whichever is bigger at this water level */

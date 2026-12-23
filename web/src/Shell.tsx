@@ -4,7 +4,6 @@ import HomeChooser from './components/HomeChooser';
 import { UpdatePrompt } from './components/UpdatePrompt';
 import { activeHome, isFirstRun, setLast, useHome, type HomeName } from './lib/home';
 import { canTransition, runSwitch, switchStyle } from './lib/switchHome';
-import { dayKey, inUnit, parseState, readSaved, totalFor, unitLabel } from './lib/store';
 
 // KakiBudget is its own chunk: the water screen's bundle does not grow. It is fetched quietly once the water home has
 // settled, and kept here rather than in React.lazy, which shows its empty fallback for a moment even when it is loaded.
@@ -20,19 +19,6 @@ const loadSummary = async (): Promise<SummaryModule> => (summary ??= await impor
 
 /** If the chunk can't be downloaded (offline before it was ever cached), show the offline screen, not a blank page. */
 const goOffline = () => location.replace('/offline.html');
-
-/** "1,250 / 2,000 ml" for the title menu while the budget home is showing. */
-function waterSummary(): string {
-  try {
-    const st = parseState(readSaved());
-    if (!st) return '';
-    const s = st.settings;
-    const goal = inUnit(s.goal, s);
-    return `${inUnit(totalFor(st, dayKey()), s).toLocaleString()} / ${goal.toLocaleString()} ${unitLabel(goal, s)}`;
-  } catch {
-    return '';
-  }
-}
 
 /**
  * Picks which home is on screen. Only one is mounted at a time: the water App unmounts while on budget (phone stays
@@ -51,10 +37,8 @@ export default function Shell() {
 function Homes() {
   const home = useHome();
   const view: HomeName = activeHome(home);
-  const [swapped, setSwapped] = useState(false);
   // Decided once, at startup, before App can write `mizu.v1`. A pay deep link skips the chooser.
   const [firstRun, setFirstRun] = useState(() => isFirstRun() && !/^#\/?(budget\/)?pay$/.test(location.hash));
-  const [budgetSummary, setBudgetSummary] = useState('');
   const [budgetCoins, setBudgetCoins] = useState(0);
 
   const [budgetReady, setBudgetReady] = useState(BudgetHome !== null);
@@ -84,12 +68,11 @@ function Homes() {
     }
   }, [view]);
 
-  // The water title menu shows this month's spending. Read through a small module so the budget code stays out of the water bundle.
+  // Coins earned in KakiBudget. Read through a small module so the budget code stays out of the water bundle.
   useEffect(() => {
     let alive = true;
     void loadSummary().then((m) => {
       if (!alive) return;
-      setBudgetSummary(m.budgetSummary());
       setBudgetCoins(m.budgetCoins()); // KakiBudget's coins join the shop wallet
     }).catch(() => {});
     return () => {
@@ -117,12 +100,8 @@ function Homes() {
       const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches || !!summary?.budgetCalm();
       const style = switchStyle({ supported: canTransition(), calm });
       await runSwitch(h, style, () => {
-        setSwapped(style === 'hop');
         setBudgetReady(BudgetHome !== null);
-        if (h === 'mizu' && summary) { // what was just spent and earned, before the water home shows
-          setBudgetSummary(summary.budgetSummary());
-          setBudgetCoins(summary.budgetCoins());
-        }
+        if (h === 'mizu' && summary) setBudgetCoins(summary.budgetCoins()); // coins just earned, before the water home shows
         setFirstRun(false);
         setLast(h);
       });
@@ -140,7 +119,7 @@ function Homes() {
   }
   if (view === 'budget') {
     if (!BudgetHome) return <div className="home-boot" />;
-    return <BudgetHome onPick={pick} swapped={swapped} waterSummary={waterSummary()} />;
+    return <BudgetHome onPick={pick} />;
   }
-  return <App titleMenu={{ budgetSummary, onPick: pick, swapped }} budgetCoins={budgetCoins} />;
+  return <App onPickHome={pick} budgetCoins={budgetCoins} />;
 }

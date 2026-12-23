@@ -28,7 +28,7 @@ export default function HomeChooser({ onPick }: Props) {
           </span>
         </button>
       </div>
-      <p className="chooser-note">You can switch any time: tap the title at the top.</p>
+      <p className="chooser-note">You can switch any time: tap Mizu or Budget at the top.</p>
     </main>
   );
 }

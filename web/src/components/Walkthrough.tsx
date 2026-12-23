@@ -91,7 +91,7 @@ const baseSteps = (name: string): Step[] => [
   {
     icon: '🔀',
     title: 'Two apps in one',
-    body: 'Tap the title to switch between KakiMizu and KakiBudget.',
+    body: 'Tap Mizu or Budget at the top to switch between water and money.',
     target: 'title',
   },
 ];

@@ -1,5 +1,5 @@
 /* KakiBudget home. Same cream buttons, ink borders and Fredoka as KakiMizu, on deep green (#0f6e56).
-   The page colour itself comes from html[data-home='budget'] (set by the shell; rules live in title-menu.css). */
+   The page colour itself comes from html[data-home='budget'] (set by the shell; rules live in home-switch.css). */
 
 /* Status-bar cap in green (the water one repaints the blue gradient). */
 html[data-home='budget'] .app::before {
@@ -10,7 +10,7 @@ html[data-home='budget'] .app::before {
 html[data-home='budget'] .sheet { background: #0c5a46; }
 html[data-home='budget'] .sheet-handle { background: rgba(255, 255, 255, 0.35); }
 
-/* Layout: the title row (title, Quests, QR, Settings, bug) stays put at the top, the page scrolls between it and the
+/* Layout: the title row (home switch, Quests, QR, Settings, bug) stays put at the top, the page scrolls between it and the
    tab bar at the bottom (Home, Activity, the round Add button, Jars, Plan). The bar sits where the sip buttons sit on
    the water home (same .app bottom padding, so it clears the iOS 26 bottom blur). */
 .budget-app > .budget-main {
@@ -677,9 +677,8 @@ textarea.b-input { display: block; resize: none; }
 @keyframes b-page-from-right { from { translate: 24px 0; opacity: 0; } to { translate: 0 0; opacity: 1; } }
 @keyframes b-page-from-left { from { translate: -24px 0; opacity: 0; } to { translate: 0 0; opacity: 1; } }
 
-/* Title row: Quests joins the three buttons, so the gap and the KakiBudget title get a little tighter to fit 366px. */
+/* Title row: Quests joins the three buttons, so the gap gets a little tighter to fit 366px beside the home switch. */
 .budget-app .top-actions { gap: 4px; }
-.budget-app .top .app-title { font-size: 1.3rem; }
 .b-quests-btn { position: relative; }
 .b-quests-badge {
   position: absolute; top: -7px; right: -7px; padding: 1px 5px; border-radius: 99px; border: 2px solid var(--ink);

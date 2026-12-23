@@ -1,23 +1,23 @@
 import { flushSync } from 'react-dom';
 import type { HomeName } from './home';
 
-/** How the change of home is shown. 'hop' is the fallback without View Transitions (before iOS 18): only the title letters move. */
-export type SwitchStyle = 'slide' | 'fade' | 'hop' | 'none';
+/** How the change of home is shown. 'cut' is for browsers without View Transitions (before iOS 18). */
+export type SwitchStyle = 'slide' | 'fade' | 'cut';
 
-/** Calm (the phone's Reduce Motion, or KakiBudget's Animations switch) never slides: a short fade, or a plain cut. */
+/** Calm (the phone's Reduce Motion, or KakiBudget's Animations switch) never slides: a short fade instead. */
 export function switchStyle(o: { supported: boolean; calm: boolean }): SwitchStyle {
-  if (o.supported) return o.calm ? 'fade' : 'slide';
-  return o.calm ? 'none' : 'hop';
+  if (!o.supported) return 'cut';
+  return o.calm ? 'fade' : 'slide';
 }
 
 export const canTransition = (): boolean => typeof document !== 'undefined' && typeof document.startViewTransition === 'function';
 
 /**
  * Swap homes with `update`. The browser keeps a picture of the old home and moves that, so only one home is ever
- * mounted. The CSS (title-menu.css) reads html[data-switch] for the direction. Resolves when the motion is over.
+ * mounted. The CSS (home-switch.css) reads html[data-switch] for the direction. Resolves when the motion is over.
  */
 export async function runSwitch(to: HomeName, style: SwitchStyle, update: () => void): Promise<void> {
-  if (style === 'hop' || style === 'none') {
+  if (style === 'cut') {
     update();
     return;
   }

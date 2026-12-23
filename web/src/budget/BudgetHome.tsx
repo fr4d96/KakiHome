@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { BugReportSheet } from '../components/BugReportSheet';
-import { TitleMenu } from '../components/TitleMenu';
+import { HomeSwitch } from '../components/HomeSwitch';
 import type { HomeName } from '../lib/home';
 import './budget.css';
 import { EntrySheet } from './components/EntrySheet';
@@ -52,7 +52,7 @@ import { MAX_QR_FILE_BYTES, qrImportNote, qrWhere } from './lib/qr';
 import { dayKeyOf, daysInMonth, monthKeyOf, monthName, monthOf } from './lib/dates';
 import { defaultFilters, type ActivityFilters } from './lib/activity';
 import { SAVE_FAILED, actions, budgetReducer, type BudgetAction, initialState, tryWriteRecords, useBudgetStore, type EntryInput, type FundInput } from './lib/store';
-import { budgetFor, monthTotal } from './lib/totals';
+import { budgetFor } from './lib/totals';
 import { QR_KEY, STORAGE_KEY, type Entry, type Prefs, type FixedCost, type Fund, type Jar, type JarMove, type QrCode } from './lib/types';
 
 /** 'insights' is opened from Settings and is not in the page row. */
@@ -88,13 +88,10 @@ type Toast = { id: number; text: string; detail?: string; undo?: () => void };
 
 type Props = {
   onPick: (home: HomeName) => void;
-  swapped: boolean;
-  /** "1,250 / 2,000 ml" for the title menu. */
-  waterSummary: string;
 };
 
 /** The KakiBudget home: header, page row, the Home page, and the Add / edit sheet. */
-export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
+export default function BudgetHome({ onPick }: Props) {
   const store = useBudgetStore();
   const [sample, setSample] = useState(() => startsInSample({ hasData: hasStoredData(), started: store.state.prefs.started, blocked: store.state.dataBlocked, ...sheetState() }));
   // Sample data lives in memory only and never reaches storage.
@@ -788,13 +785,11 @@ export default function BudgetHome({ onPick, swapped, waterSummary }: Props) {
     return () => window.removeEventListener('hashchange', open);
   }, []);
 
-  const summaries = { mizu: waterSummary, budget: sample ? 'Sample data' : `${rm(monthTotal(entries, currentMonth))} this month` };
-
   return (
     <div className={`app budget-app${hideAmounts ? ' amounts-hidden' : ''}${animate ? '' : ' motion-off'}${titleHidden ? ' b-title-hidden' : ''}`}>
       <header className="top" ref={topRef} inert={titleHidden}>
         <div className="brand">
-          <TitleMenu current="budget" summaries={summaries} onPick={onPick} swapped={swapped} />
+          <HomeSwitch current="budget" onPick={onPick} />
         </div>
         <div className="top-actions">
           <button className="icon-btn bug-btn b-quests-btn" onClick={() => setQuestsOpen(true)} aria-haspopup="dialog" aria-label={`Quests, ${questsDone} of ${questList.length} done`}>

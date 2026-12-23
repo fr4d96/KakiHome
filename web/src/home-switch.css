@@ -1,0 +1,57 @@
+/* The home switch (components/HomeSwitch.tsx): Mizu | Budget in an ink track, a cream thumb behind the open one.
+   Both halves have a fixed width, so the thumb's place needs no measuring. */
+.hs-title { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.hs {
+  --m: 73px; --b: 87px; position: relative; flex: none; display: grid; grid-template-columns: var(--m) var(--b); height: 44px; padding: 3px;
+  border-radius: 16px; background: var(--ink); box-shadow: 0 4px 0 rgba(0, 0, 0, 0.25); view-transition-name: hs-track;
+}
+.hs-thumb { position: absolute; top: 3px; bottom: 3px; left: 3px; width: var(--m); border-radius: 13px; background: var(--paper); view-transition-name: hs-thumb; }
+.hs[data-on='budget'] .hs-thumb { left: calc(3px + var(--m)); width: var(--b); }
+.hs-opt {
+  position: relative; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0; border-radius: 13px;
+  font-size: 0.95rem; font-weight: 700; color: rgba(255, 255, 255, 0.9); white-space: nowrap; transition: transform 0.12s;
+}
+.hs-opt::after { content: ''; position: absolute; inset: -5px 0; } /* 48pt tall tap area */
+.hs-opt.on { color: var(--ink); }
+.hs-opt:not(.on):active { transform: scale(0.94); }
+.hs-icon { line-height: 1; }
+.hs-mizu { view-transition-name: hs-mizu; }
+.hs-budget { view-transition-name: hs-budget; }
+@media (max-width: 399px) { .hs { --m: 70px; --b: 83px; } .hs-opt { gap: 3px; } }
+/* Phones narrower than an iPhone 14: the words alone, so the header buttons keep their room. */
+@media (max-width: 389px) {
+  .hs { --m: 56px; --b: 70px; }
+  .hs-icon { display: none; }
+}
+
+/* Switching homes: the two sit side by side (water left, budget right) and slide as one, while the switch stays put and
+   its thumb glides across. The browser moves pictures of the pages (View Transitions, lib/switchHome.ts sets
+   html[data-switch]): transform only. */
+html[data-switch]::view-transition-group(*) { animation-duration: 0.42s; animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1); }
+html[data-switch]::view-transition { background: #1c1a18; }
+html[data-switch^='to-']::view-transition-image-pair(root) { isolation: auto; }
+html[data-switch^='to-']::view-transition-old(root), html[data-switch^='to-']::view-transition-new(root) {
+  mix-blend-mode: normal; animation: 0.42s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+html[data-switch='to-budget']::view-transition-old(root) { animation-name: home-out-left; }
+html[data-switch='to-budget']::view-transition-new(root) { animation-name: home-in-right; }
+html[data-switch='to-mizu']::view-transition-old(root) { animation-name: home-out-right; }
+html[data-switch='to-mizu']::view-transition-new(root) { animation-name: home-in-left; }
+/* The thumb changes width on the way: its picture stretches with it (the default would keep its shape and leave a gap). */
+html[data-switch]::view-transition-old(hs-thumb), html[data-switch]::view-transition-new(hs-thumb) { width: 100%; height: 100%; }
+@keyframes home-out-left { to { transform: translateX(-100%); } }
+@keyframes home-out-right { to { transform: translateX(100%); } }
+@keyframes home-in-left { from { transform: translateX(-100%); } }
+@keyframes home-in-right { from { transform: translateX(100%); } }
+/* Reduce Motion, or KakiBudget's Animations switch off: a short fade, nothing moves. */
+html[data-switch='fade']::view-transition-group(*) { animation: none; }
+html[data-switch='fade']::view-transition-old(*), html[data-switch='fade']::view-transition-new(*) { animation-duration: 0.16s; }
+
+/* KakiBudget home: deep green instead of blue (set by the shell as html[data-home='budget']). */
+html[data-home='budget'] { --bg1: #0f6e56; --bg2: #0a4d3d; background: #0a4d3d; }
+html[data-home='budget'] body {
+  background:
+    radial-gradient(rgba(255, 255, 255, 0.07) 1.5px, transparent 1.6px) 0 0 / 22px 22px,
+    radial-gradient(120% 80% at 50% 0%, #17906f 0%, #0f6e56 40%, #0a4d3d 100%) fixed #0a4d3d;
+}
+.home-boot { min-height: 100vh; min-height: 100dvh; }

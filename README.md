@@ -1,6 +1,6 @@
 # KakiHome
 
-KakiHome is one app with two homes: **KakiMizu** for water and **KakiBudget** for money. Tap the title to switch. KakiMizu is a water-tracking PWA with an original mascot: **Mizu**, a sea-dragon hatchling who floats higher, glows and celebrates as you drink.
+KakiHome is one app with two homes: **KakiMizu** for water and **KakiBudget** for money. Tap **Mizu** or **Budget** at the top to switch. KakiMizu is a water-tracking PWA with an original mascot: **Mizu**, a sea-dragon hatchling who floats higher, glows and celebrates as you drink.
 
 - **Frontend:** React + TypeScript + Vite (`web/`). It's an installable PWA with offline support.
 - **Backend:** Rust (axum) (`server/`). It serves the app and sends **Web Push** reminders using VAPID.
