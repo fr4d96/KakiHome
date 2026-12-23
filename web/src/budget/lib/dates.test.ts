@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dateLabel, daysInMonth, monthName, monthOf, normalizeDate, parseDate, precisionOf, relativeDate, shiftMonth, sortNewest, validDate, yearOf } from './dates';
+import { dateLabel, daysInMonth, monthName, monthOf, msToNextDay, normalizeDate, parseDate, precisionOf, relativeDate, shiftMonth, sortNewest, validDate, yearOf } from './dates';
 
 describe('validDate', () => {
   it('accepts the three precisions', () => {
@@ -59,6 +59,10 @@ describe('helpers', () => {
     expect(dateLabel('2026-11-05', true)).toBe('5 Nov 2026');
     expect(dateLabel('2026-11')).toBe('Nov 2026 · month only');
     expect(dateLabel('2025')).toBe('2025 · year only');
+  });
+  it('msToNextDay', () => {
+    expect(msToNextDay(new Date(2026, 11, 23, 23, 59, 0))).toBe(60_000);
+    expect(msToNextDay(new Date(2026, 11, 31, 0, 0, 0))).toBe(86_400_000);
   });
   it('relativeDate', () => {
     const now = new Date(2026, 11, 11);

@@ -9,6 +9,8 @@ export const pad = (n: number): string => String(n).padStart(2, '0');
 
 /** Local YYYY-MM-DD for a Date. */
 export const dayKeyOf = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+/** Milliseconds until the next local midnight. */
+export const msToNextDay = (d: Date): number => new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() - d.getTime();
 /** Local YYYY-MM for a Date. */
 export const monthKeyOf = (d: Date): string => dayKeyOf(d).slice(0, 7);
 

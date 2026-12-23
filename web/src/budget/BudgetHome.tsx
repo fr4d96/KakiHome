@@ -43,6 +43,7 @@ import { walletCoins } from './wallet';
 import { playSfx } from '../lib/sound';
 import { Confetti } from '../components/Confetti';
 import { useSheetSync } from './useSheetSync';
+import { useNow } from './useNow';
 import { moreLabel, readConfig, readQueue } from './lib/sheet';
 import { limitPatch, removeLimitPatch, type CategoryScope } from './lib/plan';
 import { rm } from './format';
@@ -152,10 +153,16 @@ export default function BudgetHome({ onPick }: Props) {
   const { entries, funds } = active.data;
   const hideAmounts = store.state.prefs.hideAmounts;
 
-  const now = useMemo(() => new Date(), []);
+  const now = useNow();
   const currentMonth = monthKeyOf(now);
   const [back] = useState(() => (lastPlace?.asOf === currentMonth ? lastPlace : null));
   const [month, setMonth] = useState(back?.month ?? currentMonth);
+  // A new month begins while the app is open: move along if it was showing this month.
+  const [seenMonth, setSeenMonth] = useState(currentMonth);
+  if (seenMonth !== currentMonth) {
+    setSeenMonth(currentMonth);
+    if (month === seenMonth) setMonth(currentMonth);
+  }
   const [page, setPage] = useState<Page>(back?.page ?? 'home');
   const titleHidden = useHideOnScroll(mainRef, topRef, page);
   // Which side the new page comes from: towards the tab you moved to. The previous page lives in a ref, so the first render has none and does not animate.
@@ -854,6 +861,7 @@ export default function BudgetHome({ onPick }: Props) {
             prefs={active.prefs}
             month={month}
             currentMonth={currentMonth}
+            today={now.getDate()}
             locked={locked}
             onMonth={setMonth}
             onCalendar={openCalendar}

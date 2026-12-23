@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { monthKeyOf, monthName, shiftMonth } from '../lib/dates';
+import { CalIcon } from './CalIcon';
 import { defaultFilters, filterActivity } from '../lib/activity';
 import { averageDays, budgetFor, budgetProgress, compareToLastMonth, monthEntries, sum } from '../lib/totals';
 import type { Entry, Prefs } from '../lib/types';
@@ -58,7 +59,7 @@ export function HomeView({ entries, prefs, month, now, onMonth, onEdit, onAdd, o
           <span aria-hidden="true">‹</span>
         </button>
         <div className="b-month-label">
-          <button className="b-month-btn" onClick={onCalendar} aria-label={`${monthLabel}, open calendar`}><b>{monthLabel}</b><span aria-hidden="true">📅</span></button>
+          <button className="b-month-btn" onClick={onCalendar} aria-label={`${monthLabel}, open calendar`}><b>{monthLabel}</b><CalIcon day={month === currentMonth ? now.getDate() : null} /></button>
           {month !== currentMonth && <button className="b-link" onClick={() => onMonth(currentMonth)}>Back to this month</button>}
         </div>
         <button className="icon-btn b-mini" aria-label="Next month" disabled={month === '9999-12'} onClick={() => onMonth(shiftMonth(month, 1))}>

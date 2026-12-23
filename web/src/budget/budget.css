@@ -70,7 +70,7 @@ html[data-home='budget'] .sheet-handle { background: rgba(255, 255, 255, 0.35); 
 .b-month-label { flex: 1; text-align: center; display: flex; flex-direction: column; align-items: center; color: #fff; font-size: 1.1rem; line-height: 1.1; }
 .b-month-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 10px; background: none; border: 0; box-shadow: none; color: inherit; font: inherit; cursor: pointer; }
 .b-month-btn b { text-decoration: underline dotted rgba(255, 255, 255, 0.6); text-underline-offset: 4px; }
-.b-month-btn span { font-size: 0.9rem; }
+.b-calicon { width: 22px; height: 22px; flex: none; }
 .b-month-label .b-link { color: var(--mint); padding: 2px 0 0; }
 
 /* hero */

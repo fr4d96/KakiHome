@@ -12,6 +12,8 @@ type Props = {
   prefs: Pick<Prefs, 'budgets' | 'defaultBudget'>;
   month: string;
   currentMonth: string;
+  /** Today's day of the month. */
+  today: number;
   /** Funds are saved with the spending data; they are locked while that data needs attention. */
   locked: boolean;
   onMonth: (key: string) => void;
@@ -24,7 +26,7 @@ type Props = {
 };
 
 /** KakiBudget's Plan: the monthly limit, the month by category, and funds received (all time). */
-export function PlanView({ entries, funds, prefs, month, currentMonth, locked, onMonth, onCalendar, onLimit, onCategory, onAddFund, onEditFund, onDeleteFund }: Props) {
+export function PlanView({ entries, funds, prefs, month, currentMonth, today, locked, onMonth, onCalendar, onLimit, onCategory, onAddFund, onEditFund, onDeleteFund }: Props) {
   const list = monthEntries(entries, month);
   const total = sum(list);
   const progress = budgetProgress(total, budgetFor(prefs, month));
@@ -39,7 +41,7 @@ export function PlanView({ entries, funds, prefs, month, currentMonth, locked, o
 
   return (
     <div className="b-plan">
-      <MonthBar month={month} currentMonth={currentMonth} onMonth={onMonth} onCalendar={onCalendar} />
+      <MonthBar month={month} currentMonth={currentMonth} today={today} onMonth={onMonth} onCalendar={onCalendar} />
 
       <div className="b-seg b-tabs" role="tablist" aria-label="Plan">
         {tabs.map((t) => (

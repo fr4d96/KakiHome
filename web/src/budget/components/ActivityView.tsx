@@ -1,5 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { monthName, shiftMonth } from '../lib/dates';
+import { CalIcon } from './CalIcon';
 import { defaultFilters, filterActivity, hasFilters, usedCategories, type ActivityFilters, type ActivitySort } from '../lib/activity';
 import { sum } from '../lib/totals';
 import type { Entry } from '../lib/types';
@@ -60,7 +61,7 @@ export function ActivityView({ entries, month, now, currentMonth, filters, onFil
           <span aria-hidden="true">‹</span>
         </button>
         <div className="b-month-label">
-          <button className="b-month-btn" onClick={onCalendar} aria-label={`${monthName(month, true)}, open calendar`}><b>{monthName(month, true)}</b><span aria-hidden="true">📅</span></button>
+          <button className="b-month-btn" onClick={onCalendar} aria-label={`${monthName(month, true)}, open calendar`}><b>{monthName(month, true)}</b><CalIcon day={month === currentMonth ? now.getDate() : null} /></button>
         </div>
         <button className="icon-btn b-mini" aria-label="Next month" disabled={month === '9999-12'} onClick={() => onMonth(shiftMonth(month, 1))}>
           <span aria-hidden="true">›</span>
