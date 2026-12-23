@@ -52,6 +52,7 @@ html[data-home='budget'] { --bg1: #0f6e56; --bg2: #0a4d3d; background: #0a4d3d; 
 html[data-home='budget'] body {
   background:
     radial-gradient(rgba(255, 255, 255, 0.07) 1.5px, transparent 1.6px) 0 0 / 22px 22px,
+    linear-gradient(180deg, var(--bar), transparent 160px),
     radial-gradient(120% 80% at 50% 0%, #17906f 0%, #0f6e56 40%, #0a4d3d 100%) fixed #0a4d3d;
 }
 .home-boot { min-height: 100vh; min-height: 100dvh; }

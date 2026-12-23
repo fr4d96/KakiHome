@@ -5,6 +5,7 @@
 html[data-home='budget'] .app::before {
   background:
     radial-gradient(rgba(255, 255, 255, 0.07) 1.5px, transparent 1.6px) 0 0 / 22px 22px,
+    linear-gradient(180deg, var(--bar), transparent 160px),
     radial-gradient(120% 80% at 50% 0%, #17906f 0%, #0f6e56 40%, #0a4d3d 100%) 0 0 / 100vw var(--app-h, 100vh) no-repeat #0a4d3d;
 }
 html[data-home='budget'] .sheet { background: #0c5a46; }

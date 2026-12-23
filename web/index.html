@@ -3,25 +3,25 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
-    <meta name="theme-color" content="#1c1a18" />
+    <meta name="theme-color" content="#4460ec" />
     <script>
-      // One dark status bar for both homes (#1c1a18, KakiNotes' dark): an installed iPhone app keeps the colour from
-      // when it was added to the Home Screen, so it can't follow the home. This only marks the KakiBudget home early.
+      // Marks the home that will open before anything is painted, so the status bar and splash start in its colour.
       (function () {
         try {
           var raw = localStorage.getItem('kakicare.home.v1');
           var budget = /^#\/?budget/.test(location.hash) || (raw ? JSON.parse(raw).last === 'budget' : false);
           if (!budget) return;
           document.documentElement.dataset.home = 'budget';
+          document.querySelector('meta[name="theme-color"]').content = '#148066';
         } catch (e) { /* no storage: open on KakiMizu */ }
       })();
     </script>
     <meta name="description" content="KakiHome — drink enough water with Mizu, a friendly sea-dragon, and keep track of your money." />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <!-- "default", like KakiNotes: the status bar takes theme-color, one dark colour for both homes. "black-translucent"
-         hit a WebKit bug in the installed iPhone app: the window lost the status bar's height (62pt) at the bottom,
-         and nothing, not even a fixed sheet, could draw there. -->
+    <!-- "default": a solid status bar above the page; #bar-tint below gives it the open home's colour.
+         "black-translucent" hit a WebKit bug in the installed iPhone app: the window lost the status bar's height (62pt)
+         at the bottom, and nothing, not even a fixed sheet, could draw there. -->
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="KakiHome" />
     <!-- A new name (was /manifest.webmanifest): iOS and old service workers held copies of the old file with the blue
@@ -31,9 +31,23 @@
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=3" />
     <title>KakiHome</title>
     <style>
+      /* The colour of the iPhone's status bar, and of the page's top edge under it, for each home. */
+      :root { --bar: #4460ec; }
+      html[data-home='budget'] { --bar: #148066; }
+      /* Since iOS 26 the installed app's status bar takes the colour of what is pinned to the top of the page. WebKit
+         (LocalFrameView::fixedContainerEdges) wants a real element (not ::before), fixed, full width, over 10px tall, with
+         a plain opaque background-color. Something as big as the screen (the splash, or our fixed body) only counts the
+         first time: its colour then stays for good, which is how the bar got stuck on the splash's colour. So the strip
+         sits above everything, closed pop-ups included (invisible, but WebKit finds them), and goes under an open one so
+         that dims it with the page. The heights differ so a change of home always causes a layout, which is
+         when WebKit looks again. */
+      #bar-tint { position: fixed; top: 0; left: 0; right: 0; height: 12px; z-index: 10000; transition: z-index 0s 0.4s; pointer-events: none; background-color: var(--bar);
+        background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1.5px, transparent 1.6px); background-size: 22px 22px; }
+      html[data-home='budget'] #bar-tint { height: 13px; }
+      html:has(.sheet-wrap.open, .levelup, .walk-wrap) #bar-tint { z-index: 55; transition: none; }
       /* Splash: painted before any JS. main.tsx fades it out once React has mounted. */
       #splash { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 0 24px; text-align: center;
-        background: radial-gradient(rgba(255, 255, 255, 0.07) 1.5px, transparent 1.6px) 0 0 / 22px 22px, linear-gradient(180deg, #1c1a18 0, rgba(28, 26, 24, 0) 140px), linear-gradient(135deg, #3346d3 0%, #0f6e56 100%) #1c1a18;
+        background: radial-gradient(rgba(255, 255, 255, 0.07) 1.5px, transparent 1.6px) 0 0 / 22px 22px, linear-gradient(180deg, var(--bar), transparent 160px), linear-gradient(135deg, #3346d3 0%, #0f6e56 100%) var(--bar);
         font-family: 'Fredoka', ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; transition: opacity 0.25s ease-out; }
       #splash.out { opacity: 0; pointer-events: none; }
       #splash .sp-word { margin: 0; display: flex; font-size: 3.2rem; font-weight: 700; line-height: 1; letter-spacing: 0.02em; animation: sp-pop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
@@ -46,6 +60,7 @@
     </style>
   </head>
   <body>
+    <div id="bar-tint" aria-hidden="true"></div>
     <div id="splash" aria-hidden="true">
       <div class="sp-word"><span>K</span><span>a</span><span>k</span><span>i</span><span class="care">H</span><span class="care">o</span><span class="care">m</span><span class="care">e</span></div>
       <p class="sp-sub">Water and money, looked after.</p>

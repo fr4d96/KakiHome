@@ -57,7 +57,7 @@ function Homes() {
     return () => { alive = false; clearTimeout(t); };
   }, [view, budgetReady]);
 
-  // Page colours: a green page on the budget home, restored on water. The status bar stays one dark colour (index.html).
+  // Page colours: a green page on the budget home, restored on water. The status bar follows (#bar-tint, index.html).
   // A layout effect: the colour must be right before the switch animation takes its picture of the new home.
   useLayoutEffect(() => {
     const root = document.documentElement;
@@ -66,6 +66,8 @@ function Homes() {
     } else {
       delete root.dataset.home;
     }
+    const bar = getComputedStyle(root).getPropertyValue('--bar').trim();
+    if (bar) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bar);
   }, [view]);
 
   // Coins earned in KakiBudget. Read through a small module so the budget code stays out of the water bundle.
