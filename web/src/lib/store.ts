@@ -19,7 +19,7 @@ export type Settings = {
   pet: PetId;            // which water creature you raise
   petName: string;       // your name for it ('' = the creature's default name)
   sfxEnabled: boolean;   // sound effects
-  musicEnabled: boolean; // background music (starts after the first tap)
+  musicEnabled: boolean; // background music (iPhones hold it back until the first touch)
   shop: Shop;            // coins spent + items owned / worn / switched on (coins earned are derived)
 };
 

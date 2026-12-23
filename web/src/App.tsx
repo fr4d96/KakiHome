@@ -18,7 +18,7 @@ import { OVERFED_AT, dayKey, expectedShare, fmtAmount, inUnit, isRevived, lineFo
 import { disableReminders, enableReminders, fmtReminder, nextReminder, syncProgress, syncSettings } from './lib/reminders';
 import { petName } from './lib/pets';
 import { setLeftBadge } from './lib/badge';
-import { initSound, playSfx, setMusicEnabled, setSfxEnabled } from './lib/sound';
+import { playSfx, setMusicEnabled, setSfxEnabled } from './lib/sound';
 import { HomeSwitch } from './components/HomeSwitch';
 import type { HomeName } from './lib/home';
 
@@ -91,8 +91,7 @@ export default function App({ onPickHome, budgetCoins = 0 }: { onPickHome?: (hom
   const s = state.settings;
   const { goal } = s;
 
-  // Sound: install the unlock + generic tap once, and keep the module in step with the settings.
-  useEffect(() => initSound(), []);
+  // Sound is set up in main.tsx, for both homes; here it is kept in step with the settings.
   useEffect(() => setSfxEnabled(s.sfxEnabled), [s.sfxEnabled]);
   useEffect(() => setMusicEnabled(s.musicEnabled), [s.musicEnabled]);
   // Sheets whoosh open and closed.

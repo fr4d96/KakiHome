@@ -373,6 +373,38 @@ function renderSong(rate: number): Promise<AudioBuffer | null> {
   return songRender;
 }
 
+/** Render the song before it is needed, so the first touch plays it at once instead of a second later. */
+function prepareMusic() {
+  try {
+    if (!musicOn || songRender) return;
+    const c = getCtx();
+    if (c) void renderSong(c.sampleRate);
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * Play without waiting for a touch, where the browser lets us (an installed app on a computer, say). iPhones never do on
+ * a fresh launch: the context stays suspended, and the first touch swaps in a new one, as after a trip to the background.
+ */
+function tryAutoStart() {
+  try {
+    const c = getCtx();
+    if (!c || unlocked) return;
+    const check = () => {
+      if (c !== ctx || c.state !== 'running' || unlocked) return;
+      unlocked = true;
+      syncMusic();
+    };
+    c.addEventListener('statechange', check);
+    stale = true;
+    void c.resume().then(check, () => {});
+  } catch {
+    /* ignore */
+  }
+}
+
 function fadeMusic(to: number, secs: number) {
   if (!ctx || !musicBus) return;
   const g = musicBus.gain;
@@ -387,7 +419,7 @@ function beginMusic() {
   if (!c || musicRunning) return;
   if (c.state !== 'running') void c.resume().catch(() => {});
   musicRunning = true;
-  fadeMusic(MUSIC_LEVEL, 1.2);
+  fadeMusic(MUSIC_LEVEL, 0.6);
   void renderSong(c.sampleRate).then((buf) => {
     if (!buf || !musicRunning || ctx !== c || musicSrc) return;
     const src = c.createBufferSource();
@@ -451,10 +483,16 @@ export function setSfxEnabled(on: boolean) {
 
 let inited = false;
 
-/** Install the gesture unlock, visibility handling and the generic tap sound. Call once. */
-export function initSound() {
+/** Install the gesture unlock, visibility handling and the generic tap sound. Called once, for both homes, from main.tsx. */
+export function initSound(settings?: { sfxEnabled: boolean; musicEnabled: boolean }) {
   if (inited || typeof window === 'undefined') return;
   inited = true;
+  if (settings) {
+    sfxOn = settings.sfxEnabled;
+    musicOn = settings.musicEnabled;
+  }
+  if (musicOn) tryAutoStart();
+  setTimeout(prepareMusic, 600); // once the first screen has settled
 
   // Kept for the app's lifetime: iOS only accepts resume() from touchend/click (not pointerdown),
   // and re-suspends the context ('interrupted') after the app was backgrounded or a call came in.
@@ -472,6 +510,12 @@ export function initSound() {
         if (ctx && ctx.state !== 'running' && unlocked) {
           void ctx.resume().catch(() => {});
           stale = true; // if that resume doesn't take, the next tap anywhere rebuilds the context
+          // iOS can refuse for a moment while it hands the sound back: ask again before leaving it to a tap.
+          for (const ms of [300, 1200]) {
+            setTimeout(() => {
+              if (ctx && ctx.state !== 'running' && document.visibilityState !== 'hidden') void ctx.resume().catch(() => {});
+            }, ms);
+          }
         }
         syncMusic();
       }

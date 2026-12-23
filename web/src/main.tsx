@@ -8,6 +8,8 @@ import '@fontsource/fredoka/latin-700.css';
 import './styles.css';
 import { isIOS, isStandalone, registerServiceWorker } from './lib/reminders';
 import { fitViewport } from './lib/viewport';
+import { initSound } from './lib/sound';
+import { parseState, readSaved } from './lib/store';
 
 // The window's real height, as --app-h, and a vp-cut class when an installed iPhone app's window
 // stops above the screen's bottom edge (see lib/viewport). Never the screen height: on iOS 26 the
@@ -30,6 +32,12 @@ function setAppHeight() {
 setAppHeight();
 window.addEventListener('resize', setAppHeight);
 window.addEventListener('orientationchange', () => setTimeout(setAppHeight, 300));
+
+// Sound starts here and not in the water home, so opening on KakiBudget has music too.
+function savedSettings() {
+  try { return parseState(readSaved())?.settings; } catch { return undefined; }
+}
+initSound(savedSettings());
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
