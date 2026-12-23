@@ -12,6 +12,13 @@ export function switchStyle(o: { supported: boolean; calm: boolean }): SwitchSty
 
 export const canTransition = (): boolean => typeof document !== 'undefined' && typeof document.startViewTransition === 'function';
 
+/** Two frames, so what was just changed is on screen; a timer covers a hidden page, where frames never come. */
+const painted = () =>
+  new Promise<void>((done) => {
+    const t = setTimeout(done, 80);
+    requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(t); done(); }));
+  });
+
 /**
  * Swap homes with `update`. The browser keeps a picture of the old home and moves that, so only one home is ever
  * mounted. The CSS (home-switch.css) reads html[data-switch] for the direction. Resolves when the motion is over.
@@ -23,6 +30,9 @@ export async function runSwitch(to: HomeName, style: SwitchStyle, update: () => 
   }
   const root = document.documentElement;
   root.dataset.switch = style === 'fade' ? 'fade' : `to-${to}`;
+  // The iPhone's status bar can't change during the slide: give it the next home's colour first (#bar-tint, index.html).
+  root.dataset.bar = to;
+  await painted();
   let done = false;
   const once = () => {
     if (done) return;
@@ -37,5 +47,6 @@ export async function runSwitch(to: HomeName, style: SwitchStyle, update: () => 
     once();
   } finally {
     delete root.dataset.switch;
+    delete root.dataset.bar;
   }
 }
